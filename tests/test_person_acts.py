@@ -103,6 +103,19 @@ def _drivers (
 	name = f"made-{uuid.uuid4().hex[:8]}"
 	permissions = subroutine.permissions
 
+	# **Where dozer may write** (`SR#5548`): naming a maintainer asks the write before the guard, and
+	# dozer cannot act in MetaCortex, whose members do not include laurence.
+	zion = subroutine.domain.workspaces.create(
+		session,
+		slug=f"zion-{uuid.uuid4().hex[:6]}",
+		title="Zion",
+		owner=cast.laurence,
+		timezone="UTC",
+	)
+	subroutine.domain.workspaces.add_member(session, zion, cast.dozer, role_key="admin")
+	subroutine.domain.workspaces.add_member(session, zion, cast.carrie_anne, role_key="member")
+	session.flush()
+
 	return {
 		permissions.MAKING_A_SUPERUSER: lambda: subroutine.domain.users.create(
 			session, username=name, is_service_account=True, is_superuser=True, actor=as_dozer
@@ -136,7 +149,7 @@ def _drivers (
 		),
 		permissions.NAMING_A_MAINTAINER: lambda: subroutine.domain.documents.create(
 			session,
-			project=_inbox(session, cast.workspace),
+			project=_inbox(session, zion),
 			title="Who maintains this",
 			owner_id=cast.carrie_anne.id,
 			actor=as_dozer,

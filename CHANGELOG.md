@@ -115,8 +115,9 @@ upgrade involves.
 - **A credential that may only read tasks cannot tell a workspace's members by naming them.**
   Naming a member as a task's assignee, by its field, in a captured line or in a change, was
   refused for want of `task:write`, and naming anybody else said there was nobody called that
-  here, because the name was looked up first. Whether the credential may write a task is asked
-  first now, so every name gets the same refusal.
+  here, because the name was looked up first. Whether the credential may write is asked first
+  now, so every name gets the same refusal - and so does every id named as a new document's
+  maintainer.
 
 - **Each unexpected failure is logged once.** Every one was logged with its whole traceback twice -
   the program's record, then the server's *Exception in ASGI application* - so the log never ended

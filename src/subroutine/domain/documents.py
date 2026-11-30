@@ -288,39 +288,6 @@ def create (
 	body = subroutine.domain.text.readable(body, field="body")
 	bound = BINDS_ITS_PROJECT if binds is None else _binding(binds)
 
-	if owner_id is not None:
-		# The same question, and this path asked nothing at all: an id naming nobody reached
-		# the foreign key and left as an unhandled `IntegrityError`, which is a 500 for a
-		# field a caller sent, and a real account outside the workspace was accepted.
-		#
-		# ``reader`` is held here by the field's type (`SR#5539`, an L-6 survivor of the cold review
-		# of 2026-11-30): ``owner_id`` is an id at every door, whose miss lists nobody, and ``reader``
-		# is read only for ``me``, which an id never is - so no mutation of it can fail a test.
-		named = subroutine.domain.users.member(
-			session, project.workspace_id, str(owner_id), field="owner_id", reader=actor
-		)
-
-		# **A person's act** (`SR#4565`, decision `#4515`, with `#4523`): an agent names itself or
-		# another agent as a document's maintainer, never a person.
-		subroutine.domain.accountability.refuse_a_person_act(
-			session,
-			subroutine.permissions.NAMING_A_MAINTAINER,
-			by=None if actor is None else actor.user,
-			on=named,
-		)
-
-		# **And one who can see it** (`SR#4571`, decision `#4509`): a document in a private project
-		# was given a maintainer it hid from (S14 of the cold review of 2026-10-05).
-		subroutine.domain.projects.member_who_sees(
-			session,
-			project.workspace_id,
-			named.id,
-			within=project,
-			field="owner_id",
-			what="they cannot maintain a document there",
-			actor=actor,
-		)
-
 	# **Nothing is filed under a document in the trash** (decision `#4096`), for the reason
 	# ``tasks.create`` gives: what is beneath the trash is out of sight with it (`#4091`).
 	if parent is not None:
@@ -355,6 +322,42 @@ def create (
 		project if parent is None else parent,
 		doing=None,
 	)
+
+	# **The maintainer after the verb** (`SR#5548`, found building `SR#5536`): resolved before it, a
+	# credential that may only read tasks was told 403 for a member's id and that there was nobody
+	# with any other, so it could sort ids into the workspace's members and the rest.
+	if owner_id is not None:
+		# The same question, and this path asked nothing at all: an id naming nobody reached
+		# the foreign key and left as an unhandled `IntegrityError`, which is a 500 for a
+		# field a caller sent, and a real account outside the workspace was accepted.
+		#
+		# ``reader`` is held here by the field's type (`SR#5539`, an L-6 survivor of the cold review
+		# of 2026-11-30): ``owner_id`` is an id at every door, whose miss lists nobody, and ``reader``
+		# is read only for ``me``, which an id never is - so no mutation of it can fail a test.
+		named = subroutine.domain.users.member(
+			session, project.workspace_id, str(owner_id), field="owner_id", reader=actor
+		)
+
+		# **A person's act** (`SR#4565`, decision `#4515`, with `#4523`): an agent names itself or
+		# another agent as a document's maintainer, never a person.
+		subroutine.domain.accountability.refuse_a_person_act(
+			session,
+			subroutine.permissions.NAMING_A_MAINTAINER,
+			by=None if actor is None else actor.user,
+			on=named,
+		)
+
+		# **And one who can see it** (`SR#4571`, decision `#4509`): a document in a private project
+		# was given a maintainer it hid from (S14 of the cold review of 2026-10-05).
+		subroutine.domain.projects.member_who_sees(
+			session,
+			project.workspace_id,
+			named.id,
+			within=project,
+			field="owner_id",
+			what="they cannot maintain a document there",
+			actor=actor,
+		)
 
 	item_type = item_type_for(session, workspace_id, type_key)
 	status = (

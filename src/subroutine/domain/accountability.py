@@ -426,7 +426,10 @@ def refuse_a_person_act (
 
 	**The one place an account being an agent decides what it may do.** Called first, before any
 	role, any superuser bypass and any other check, so a superuser agent is refused as any agent is
-	and every refusal is the same sentence with the same status, 403. It lived in seven inline checks
+	and every refusal is the same sentence with the same status, 403. **Bar naming a document's
+	maintainer** (`SR#5548`, Simon's exception to decision `#4515`): that asks the write first, since
+	looking up who is named before it let a credential that only reads tasks tell the members from
+	everybody else. It lived in seven inline checks
 	with two statuses and two orders, and an administering agent issued a working credential for
 	another person's agent, signed a person out everywhere, and made itself owner where no owner
 	could act, because the agent check ran after the superuser bypass (S6 and S7 of the cold review
