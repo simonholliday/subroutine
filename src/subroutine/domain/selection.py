@@ -487,14 +487,42 @@ def project_to_share (
 	)
 	addresses = subroutine.domain.projects.paths_for(session, [row.id for row in private])
 	asked = subroutine.domain.projects.normalize_path(wanted)
+
+	for row in private:
+		if wanted.strip() == str(row.id) and subroutine.domain.projects.rescuable(
+			session, actor, row
+		):
+			return row
+
 	exactly = [
 		row
 		for row in private
-		if (wanted.strip() == str(row.id) or asked == addresses.get(row.id, row.key))
+		if asked == addresses.get(row.id, row.key)
 		and subroutine.domain.projects.rescuable(session, actor, row)
 	]
 
+	# **An address is no answer where it names two** (`SR#5519`, M-3 of the cold review of
+	# 2026-11-30): a key is unique among live rows only, so a project in the trash can share its
+	# address with a live one, or with another in the trash, and the first row found was taken -
+	# the one in the trash, which the rescue then failed to restore, telling the administrator to
+	# rename the live one he meant. Refused by name with the ids, which reach each.
 	if exactly:
+		try:
+			there = project(session, actor, workspace, wanted)
+
+		except subroutine.errors.NotFound:
+			there = None
+
+		if (
+			there is not None
+			and there.id not in {row.id for row in exactly}
+			and _named_exactly(session, there, wanted)
+		):
+			exactly.append(there)
+
+		if len(exactly) > 1:
+			raise _named_by_id(session, workspace, wanted, exactly, field="project", actor=actor)
+
 		return exactly[0]
 
 	segments = subroutine.domain.projects.path_segments(wanted)
@@ -525,6 +553,15 @@ def project_to_share (
 	candidates = ([visible] if visible is not None else []) + named
 
 	if len(candidates) > 1:
+		# **Where every one has the same address, the address is no answer either** (`SR#5519`):
+		# the hint to say the whole address named the address just refused.
+		shared = subroutine.domain.projects.paths_for(session, [row.id for row in candidates])
+
+		if len(set(shared.values())) == 1:
+			raise _named_by_id(
+				session, workspace, wanted, candidates, field="project", actor=actor
+			)
+
 		raise _named_twice(session, workspace, wanted, candidates, field="project", actor=actor)
 
 	return candidates[0]
@@ -1267,6 +1304,62 @@ def _named_twice (
 				code="invalid_field_value",
 				message=f"{wanted!r} names each of: {listed}.",
 				hint=f"Say which, by its whole address - '{sorted(addresses.values())[0]}'.",
+			)
+		],
+	)
+
+
+def _named_by_id (
+	session: sqlalchemy.orm.Session,
+	workspace: subroutine.db.models.identity.Workspace,
+	wanted: str,
+	candidates: typing.Sequence[subroutine.db.models.project.Project],
+	*,
+	field: str,
+	actor: subroutine.domain.authentication.Principal | None = None,
+) -> subroutine.errors.ValidationError:
+	"""Say that a name or an address answers to more than one project, naming each by its id.
+
+	`SR#5519`: a project in the trash can hold the address of a live one, or of another in the
+	trash, so the whole address :func:`_named_twice` teaches cannot tell them apart; the id can.
+	The one in the trash is marked. **Without the list to a credential that may not list
+	projects**, as :func:`_named_twice` withholds it (`#4020`).
+	"""
+
+	if actor is not None and not subroutine.domain.scoping.reads(actor, "project"):
+		return subroutine.errors.ValidationError(
+			f"{wanted!r} names more than one project in {workspace.slug}.",
+			errors=[
+				subroutine.errors.FieldError(
+					field=field,
+					code="invalid_field_value",
+					message=f"{wanted!r} names more than one project.",
+					hint="Say which by its id.",
+				)
+			],
+		)
+
+	addresses = subroutine.domain.projects.paths_for(
+		session, [candidate.id for candidate in candidates]
+	)
+	ordered = sorted(
+		candidates, key=lambda candidate: (candidate.deleted_at is not None, str(candidate.id))
+	)
+	listed = ", ".join(
+		f"{candidate.id} ({addresses[candidate.id]}"
+		f"{', in the trash' if candidate.deleted_at is not None else ''})"
+		for candidate in ordered
+	)
+
+	return subroutine.errors.ValidationError(
+		f"{wanted!r} names more than one project in {workspace.slug}, so say which by its id: "
+		f"{listed}.",
+		errors=[
+			subroutine.errors.FieldError(
+				field=field,
+				code="invalid_field_value",
+				message=f"{wanted!r} names each of: {listed}.",
+				hint=f"Say which by its id - '{ordered[0].id}'.",
 			)
 		],
 	)

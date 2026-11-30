@@ -182,7 +182,9 @@ upgrade involves.
   left it with nobody who could see, restore or find it. Each is refused now, saying how it comes
   out of the trash first. `subroutine instance projects`, `GET /v1/instance/unreachable-projects`
   (with its `deleted_at`) and what `user deactivate` and `user transfer` name include it, marked
-  as in the trash, and letting somebody back in restores it.
+  as in the trash, and letting somebody back in restores it. Where it shares its address with a
+  live project, or with another in the trash, letting somebody in is refused, naming each by its
+  id, which reaches it.
 
 - **An account or a project that cannot be found is said to be out of reach, not missing.** A
   refusal said "There is no project 'web' here." of a private project the reader is not a member

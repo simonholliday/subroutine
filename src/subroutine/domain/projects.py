@@ -1004,12 +1004,14 @@ def _restored (
 	project: subroutine.db.models.project.Project,
 	*,
 	actor: subroutine.domain.authentication.Principal | None,
+	then: str = "restore this",
 ) -> subroutine.db.models.project.Project:
 	"""Take a project out of the trash for a caller who may - :func:`restore` and the rescue.
 
 	**The rescue restores without the permission restoring asks** (`SR#5313`, decision `#5285`):
 	nobody holds ``project:delete`` on a private project nobody can see, which is the state being
-	repaired, and the event still names who restored it.
+	repaired, and the event still names who restored it. ``then`` is the act a caller goes back to
+	once the key is free (`SR#5519`): a restore, or the rescue's share.
 	"""
 
 	if project.deleted_at is None:
@@ -1058,8 +1060,14 @@ def _restored (
 					f"workspace.",
 				)
 			],
-			hint=f"Rename that one with 'subroutine project rename {project.key} <new-key>', "
-			f"then restore this.",
+			hint=(
+				f"Rename that one with 'subroutine project rename {project.key} <new-key>', "
+				f"then {then}."
+				if _sees(session, actor, taken)
+				# **A rename the caller cannot make is not offered** (`SR#5519`, decision `#4521`):
+				# the live namesake may be a private project the rescuing administrator cannot see.
+				else f"Ask whoever owns the live {project.key!r} to rename it, then {then}."
+			),
 		)
 
 	project.deleted_at = None
@@ -1794,7 +1802,7 @@ def share (
 	# an item in the trash changes only by restoring it (decision `#4943`), so the rescue restores
 	# it and then shares it, and whoever it is shared with may put it back.
 	if project.deleted_at is not None and rescuable(session, actor, project):
-		_restored(session, project, actor=actor)
+		_restored(session, project, actor=actor, then="share this again")
 
 	membership = subroutine.db.models.project.ProjectMember(
 		workspace_id=project.workspace_id,
@@ -2650,6 +2658,26 @@ def path_of (
 	"""Return one project's address. :func:`paths_for` is the form a listing wants."""
 
 	return paths_for(session, [row.id]).get(row.id, row.key)
+
+
+def _sees (
+	session: sqlalchemy.orm.Session,
+	actor: subroutine.domain.authentication.Principal | None,
+	project_id: uuid.UUID,
+) -> bool:
+	"""Say whether ``actor`` can see the project ``project_id``; an internal caller sees all."""
+
+	if actor is None:
+		return True
+
+	model = subroutine.db.models.project.Project
+	found = session.scalar(
+		sqlalchemy.select(model.id).where(
+			model.id == project_id, subroutine.domain.authorization.visible_projects(actor)
+		)
+	)
+
+	return found is not None
 
 
 def sibling_using (
