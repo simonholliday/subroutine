@@ -8,11 +8,14 @@ what makes a version bump fail the build.
 """
 
 import logging
+import pathlib
+import typing
 import urllib.parse
 
 import pytest
 import sqlalchemy.exc
 import sqlalchemy.orm
+import typer.testing
 import uvicorn.logging
 
 import subroutine.api.app
@@ -22,10 +25,16 @@ import subroutine.api.routing
 import subroutine.api.schema
 import subroutine.api.security
 import subroutine.api.sessions
+import subroutine.cli.main
 import subroutine.domain.authentication
 import subroutine.domain.calendars
 import subroutine.domain.icalendar
 import test_api_tasks
+import test_personal_path
+
+#: The personal path's fresh home and its runner, bound here so pytest finds them as fixtures.
+home = test_personal_path.home
+run = test_personal_path.run
 
 #: A secret shaped like the ones that actually arrive here. Not a real credential, and long
 #: enough that a partial redaction would leave something recognisable behind.
@@ -453,22 +462,42 @@ def test_an_unexpected_failure_is_logged_with_one_traceback (
 
 
 @pytest.mark.parametrize(
-	"failure",
+	("failure", "asked_once"),
 	[
-		sqlalchemy.exc.TimeoutError("QueuePool limit of size 5 overflow 10 reached"),
-		sqlalchemy.exc.DisconnectionError("the connection was lost"),
-		RuntimeError("an unexpected failure"),
+		(sqlalchemy.exc.TimeoutError("QueuePool limit of size 5 overflow 10 reached"), False),
+		(sqlalchemy.exc.DisconnectionError("the connection was lost"), False),
+		(sqlalchemy.exc.OperationalError(None, None, Exception("Connection refused")), False),
+		(
+			sqlalchemy.exc.OperationalError(
+				"SELECT instance.events_archived_through FROM instance",
+				{},
+				Exception("no such column: instance.events_archived_through"),
+			),
+			True,
+		),
+		(RuntimeError("an unexpected failure"), True),
 	],
-	ids=["a pool timeout", "a lost connection", "anything else"],
+	ids=[
+		"a pool timeout",
+		"a lost connection",
+		"a refused connection",
+		"a column the database has yet to gain",
+		"anything else",
+	],
 )
 def test_a_database_that_could_not_be_reached_is_not_asked_its_schema (
-	session: sqlalchemy.orm.Session, monkeypatch: pytest.MonkeyPatch, failure: Exception
+	session: sqlalchemy.orm.Session,
+	monkeypatch: pytest.MonkeyPatch,
+	failure: Exception,
+	asked_once: bool,
 ) -> None:
 	"""`SR#5335`, L-4 of the cold review of 2026-11-11: a failing pool was waited on twice.
 
 	The handler asks whether the database is at this build's schema once something has failed, and
 	a pool that had timed out then waited out a second timeout. **Not asked where reaching the
-	database is what failed**; asked for anything else.
+	database is what failed**; asked for anything else. **Nor where the database refused a
+	connection** (`SR#5531`, L-3 of the cold review of 2026-11-30), an error raised before any
+	statement was sent - while a missing column, raised with its statement, is still asked about.
 	"""
 
 	asked: list[object] = []
@@ -476,7 +505,40 @@ def test_a_database_that_could_not_be_reached_is_not_asked_its_schema (
 	world, path = _a_failing_feed(session, monkeypatch, failure)
 
 	assert world.call("GET", path).status_code == 500
-	assert len(asked) == (1 if isinstance(failure, RuntimeError) else 0), asked
+	assert len(asked) == (1 if asked_once else 0), asked
+
+
+def test_serve_installs_both_filters_on_uvicorn_s_loggers (
+	run: typing.Callable[..., typer.testing.Result],
+	home: pathlib.Path,
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	"""`SR#5531`, L-6 of the cold review of 2026-11-30: each filter was tested on a logger handed to
+	it, and nothing held that ``serve`` installs them on uvicorn's own. Without the first a calendar
+	feed's secret reaches the access log whole; without the second each failure is logged twice.
+	The real command, with only the server replaced: each logger carries its filter as it starts.
+	"""
+
+	access = logging.getLogger(subroutine.api.logs.ACCESS_LOGGER)
+	errors = logging.getLogger(subroutine.api.logs.ERROR_LOGGER)
+	seen: dict[str, list[typing.Any]] = {}
+
+	def instead_of_listening (_app: typing.Any, **_given: typing.Any) -> None:
+		"""Note what each logger carries at the moment the server would start."""
+
+		seen["access"] = list(access.filters)
+		seen["errors"] = list(errors.filters)
+
+	run("init")
+	monkeypatch.setattr(access, "filters", [])
+	monkeypatch.setattr(errors, "filters", [])
+	monkeypatch.setattr("uvicorn.run", instead_of_listening)
+	monkeypatch.setattr(subroutine.cli.main, "_refuse_a_port_in_use", lambda host, port: None)
+
+	run("serve")
+
+	assert any(isinstance(one, subroutine.api.logs.Redacting) for one in seen["access"]), seen
+	assert any(isinstance(one, subroutine.api.logs.ReportedOnce) for one in seen["errors"]), seen
 
 
 def test_a_feed_that_fails_unexpectedly_keeps_its_secret_out_of_the_application_log (

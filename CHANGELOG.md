@@ -107,6 +107,14 @@ upgrade involves.
   refused. And `list --to-act-on` counts only the deferred work `--deferred` would add, and its
   hint names the command as you typed it.
 
+- **Each unexpected failure is logged once.** Every one was logged with its whole traceback twice -
+  the program's record, then the server's *Exception in ASGI application* - so the log never ended
+  on the warning that the database is behind its schema. `subroutine serve` drops the server's
+  copy. An app run under your own uvicorn or gunicorn needs
+  `subroutine.api.logs.report_each_error_once()` called beside `redact_access_logs()`; without it
+  each failure is still logged twice. And a database that refuses a connection is no longer asked
+  its schema a second time after each failure.
+
 - **The connecting guide's first command for an agent asks for the plugin's own series.**
   `uvx subroutine init` fetched the newest release, so once a newer minor was out it made an
   instance the plugin's program may not read, and every tool call was refused. It names the

@@ -416,10 +416,13 @@ def handle_unexpected_error (
 	# below while `/readyz` knew the reason. Asked only once something has failed, so a read
 	# that works is served as it was, and what failed is in the log either way. **Not where reaching
 	# the database is what failed** (`SR#5335`): asked there, a pool that had timed out was waited
-	# on for a second timeout before the caller heard anything.
+	# on for a second timeout before the caller heard anything. **Nor where the database refused a
+	# connection** (`SR#5531`, L-3 of the cold review of 2026-11-30): an error raised before any
+	# statement was sent says nothing of the schema. Not every ``OperationalError``, since a column
+	# a migration has yet to add is one, raised with its statement, and is what this asks about.
 	unreached = isinstance(
 		exception, (sqlalchemy.exc.TimeoutError, sqlalchemy.exc.DisconnectionError)
-	)
+	) or (isinstance(exception, sqlalchemy.exc.DBAPIError) and exception.statement is None)
 	mismatch = None if unreached else subroutine.api.schema.disagreement(request.app)
 
 	if mismatch is not None:
