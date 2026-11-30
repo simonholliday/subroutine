@@ -5,17 +5,26 @@ in `#5285`. **A search counted the finished work it had just listed**, wherever 
 work for a reason other than a status in its line; **a count that filled its page was printed as
 exact**, the deferred count's since it was written; and **a retired document, which a search
 leaves out as it leaves finished work out, was not counted at all**.
+
+**And the search the count line names marks what it found where it found it** (`SR#5524`, L-1 of
+the cold review of 2026-11-30): its field term was taken for a word no title holds, so each
+finished row was said to match ``elsewhere``, and a title matching two words was marked nowhere.
 """
 
+import json
 import pathlib
+import re
 import typing
 
 import pytest
+import rich.text
 import typer.testing
 
+import subroutine.cli.personal
 import subroutine.domain.documents
 import subroutine.domain.grammar
 import subroutine.domain.tasks
+import subroutine.views
 import test_personal_path
 
 #: The terminal's harness, bound here so pytest finds it.
@@ -208,3 +217,50 @@ def test_the_retired_terms_name_the_retired_categories () -> None:
 		subroutine.domain.tasks.FINISHED_CATEGORIES | subroutine.domain.documents.RETIRED_CATEGORIES
 	)
 	assert subroutine.domain.grammar.names_a_status(subroutine.domain.grammar.FINISHED_OR_RETIRED)
+
+
+def test_the_count_line_s_own_search_says_the_title_matched (run: Run, home: pathlib.Path) -> None:
+	"""It said ``elsewhere`` of *Water the garden* - a match nowhere the reader can see - in the
+	terminal and to a script, and of a retired document's title the same. A row matched in its
+	description keeps the column on screen, which drops one saying the same of every row."""
+
+	_watering(run)
+	test_personal_path._a_document(
+		home, title="Water rota", body="Mondays and Thursdays.", status_key="archived"
+	)
+	run("add", "Feed the fish", "--description", "And water the plants by the tank.")
+	run("done", "5")
+	asked = ("search", "water", subroutine.domain.grammar.FINISHED_OR_RETIRED)
+
+	said = run(*asked).output
+	rows = json.loads(run(*asked, "--json").output)
+
+	assert re.search(r"done +title +Water the garden", said) and "elsewhere" not in said, said
+	assert {row["title"]: row["matched"] for row in rows} == {
+		"Water the garden": "title",
+		"Water the lawn": "title",
+		"Water rota": "title",
+		"Feed the fish": "description",
+	}, rows
+
+
+@pytest.mark.parametrize(
+	"kind", [subroutine.views.Task, subroutine.views.Document], ids=["task", "document"]
+)
+def test_two_words_and_a_field_term_mark_both_words (
+	kind: type[subroutine.cli.personal.Item],
+) -> None:
+	"""The line was looked for as one substring, so neither word was marked; the field term is
+	what the instance took out of the line before searching, on either kind of row."""
+
+	# A bare row of the kind: which kind it is, is all that taking the terms out reads.
+	item = object.__new__(kind)
+	words = subroutine.cli.personal._searched_words(item, "garden WATER type:task")
+	line = rich.text.Text()
+	subroutine.cli.personal._append_title(line, "Water the garden", words)
+
+	assert words == ["garden", "water"], words
+	assert sorted((span.start, span.end) for span in line.spans) == [(0, 5), (10, 16)]
+	assert subroutine.cli.personal._match_cell(item, "type:task") == "", (
+		"a line of field terms alone searched for no words, so nothing explains the match"
+	)

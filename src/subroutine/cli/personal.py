@@ -1455,8 +1455,25 @@ def _parent_cell (item: Item) -> str:
 	return f"{PARENT_SIGIL}{item.parent_ref}"
 
 
-def _append_title (line: rich.text.Text, title: str, term: str | None) -> None:
-	"""Append a title, marking where a search term matched it (`#103`).
+def _searched_words (item: Item, term: str) -> list[str]:
+	"""Return the words a search line looked for in ``item``, case-folded, its field terms taken out
+	as the instance takes them out before searching - `SR#5524`.
+
+	**What was searched, not what was typed** (L-1 of the cold review of 2026-11-30). The whole
+	line kept ``status_category:done,cancelled`` as a word, so no title held every word and the
+	search the count line tells a reader to run marked each finished row ``elsewhere``, a match
+	nowhere they could see. A term naming a field it cannot compare stays in the words, as it is
+	searched for as text.
+	"""
+
+	entity = "task" if isinstance(item, subroutine.views.Task) else "document"
+	words = subroutine.domain.grammar.read(term, entity=entity).words or ""
+
+	return [word.casefold() for word in subroutine.domain.search.terms(words)]
+
+
+def _append_title (line: rich.text.Text, title: str, words: typing.Sequence[str]) -> None:
+	"""Append a title, marking where each word a search looked for matched it (`#103`).
 
 	**A highlight, never an encoding** (decision `#102`). The `matched` column already says
 	*which field* the hit was in, so this adds nothing a reader needs and only saves them
@@ -1470,18 +1487,14 @@ def _append_title (line: rich.text.Text, title: str, term: str | None) -> None:
 
 	Case-insensitively, to match the ``ilike`` that selected the row. Every occurrence is marked
 	rather than the first: a title matching twice and highlighted once reads as though the
-	program found something the reader cannot see.
+	program found something the reader cannot see. **And every word, not the line** (`SR#5524`):
+	a search is a set of words in any order, so ``garden water`` matched *Water the garden* with
+	nothing marked, as did any line holding a field term.
 	"""
 
 	start = len(line)
 	line.append(title)
-
-	if not term:
-		return
-
-	wanted = term.casefold()
 	folded = title.casefold()
-	at = folded.find(wanted)
 
 	# `casefold` can change a string's *length* — 'ß' folds to 'ss' — so an offset found in the
 	# folded text is not always an offset into the original. Skip the highlight rather than
@@ -1489,9 +1502,12 @@ def _append_title (line: rich.text.Text, title: str, term: str | None) -> None:
 	if len(folded) != len(title):
 		return
 
-	while at >= 0:
-		line.stylize(MATCH, start + at, start + at + len(wanted))
-		at = folded.find(wanted, at + len(wanted))
+	for wanted in (word.casefold() for word in words):
+		at = folded.find(wanted)
+
+		while at >= 0:
+			line.stylize(MATCH, start + at, start + at + len(wanted))
+			at = folded.find(wanted, at + len(wanted))
 
 
 #: The answer :func:`_match_cell` gives when the word is in the part of the row already on
@@ -1548,8 +1564,9 @@ def _match_cell (item: Item, term: str | None) -> str:
 	if not term:
 		return ""
 
-	words = [word.casefold() for word in subroutine.domain.search.terms(term)]
+	words = _searched_words(item, term)
 
+	# A line of field terms alone searched for no words, so no field can be named as the reason.
 	if not words:
 		return ""
 
@@ -14091,7 +14108,7 @@ def _item_line (
 	if columns.size:
 		line.append(f"{_size_cell(item):>{columns.size}}  ", style=DETAIL)
 
-	_append_title(line, item.title, columns.term)
+	_append_title(line, item.title, _searched_words(item, columns.term) if columns.term else [])
 
 	detail = _when(item)
 

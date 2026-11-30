@@ -107,6 +107,12 @@ upgrade involves.
   refused. And `list --to-act-on` counts only the deferred work `--deferred` would add, and its
   hint names the command as you typed it.
 
+- **A search says where it matched each row when its line also names a field.** The search a count
+  line tells you to run, `subroutine search water status_category:done,cancelled`, said each
+  finished row matched `elsewhere` - somewhere you could not see - when its title held the word, in
+  the terminal and in `--json`. It says `title` now, and marks each word of a search in the title,
+  where a search of two words marked neither.
+
 - **A count of what a list left out says *at least* when there may be more.** With more deferred
   work or events than its limit, `list` counted only as many as the limit and said that number as
   though it were all of them, and so did the agent tools' count of events.

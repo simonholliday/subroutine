@@ -10100,7 +10100,7 @@ def test_a_search_marks_the_word_it_matched (
 	"""
 
 	line = rich.text.Text()
-	subroutine.cli.personal._append_title(line, "cursor jumps when the cursor moves", "CURSOR")
+	subroutine.cli.personal._append_title(line, "cursor jumps when the cursor moves", ["CURSOR"])
 
 	assert line.plain == "cursor jumps when the cursor moves"
 	# Every occurrence, not the first: a title matching twice and marked once reads as though
@@ -10118,7 +10118,7 @@ def test_a_title_that_looks_like_markup_is_still_printed_rather_than_obeyed (
 	"""
 
 	line = rich.text.Text()
-	subroutine.cli.personal._append_title(line, "[bold]shout[/bold] about cursor", "cursor")
+	subroutine.cli.personal._append_title(line, "[bold]shout[/bold] about cursor", ["cursor"])
 
 	assert line.plain == "[bold]shout[/bold] about cursor"
 	assert [(span.start, span.end) for span in line.spans] == [(25, 31)]
@@ -10130,7 +10130,7 @@ def test_nothing_is_marked_when_no_search_was_made (
 	"""An ordinary listing is not a search, and must render exactly as it always has."""
 
 	line = rich.text.Text()
-	subroutine.cli.personal._append_title(line, "cursor jumps", None)
+	subroutine.cli.personal._append_title(line, "cursor jumps", [])
 
 	assert line.plain == "cursor jumps"
 	assert line.spans == []
