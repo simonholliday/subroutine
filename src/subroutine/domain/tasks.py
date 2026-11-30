@@ -1469,13 +1469,7 @@ def create_from_text (
 		"assignee_id": (
 			None
 			if captured.assignee is None or "assignee_id" in overrides
-			else subroutine.domain.users.member(
-				session,
-				workspace.id,
-				captured.assignee,
-				field="assignee",
-				reader=actor,
-			).id
+			else assignee_for(session, workspace.id, captured.assignee, reader=actor).id
 		),
 	}
 	fields.update(overrides)
@@ -1494,6 +1488,45 @@ def create_from_text (
 	)
 
 	return task, captured
+
+
+#: The refusals of writing a task that hold wherever in the workspace a caller acts, so they say
+#: nothing about where it was asked - `SR#5536`.
+_REFUSED_EVERYWHERE = frozenset(
+	{
+		subroutine.domain.authorization.AuthorizationFailure.ROLE_LACKS_PERMISSION,
+		subroutine.domain.authorization.AuthorizationFailure.OUT_OF_TOKEN_SCOPE,
+		subroutine.domain.authorization.AuthorizationFailure.READ_ONLY,
+	}
+)
+
+
+def _may_write_a_task_somewhere (
+	session: sqlalchemy.orm.Session,
+	workspace_id: uuid.UUID,
+	reader: subroutine.domain.authentication.Principal | None,
+) -> None:
+	"""Refuse a caller who may write a task nowhere in the workspace, before a name is resolved.
+
+	**The verb before the name** (`SR#5536`, a bullet of L-2 of the cold review of 2026-11-30): the
+	assignee was resolved first, so a credential that may only read tasks was told 403 for a member
+	and *There is nobody called ...* for anybody else, and could sort a workspace's accounts by
+	naming them - which accounts are its members is what ``workspace:read`` keeps (`#5110`). **Only
+	the refusals that hold wherever it acts**: asked with no project, the check answers
+	``BEYOND_ITS_PLACES`` to a credential narrowed to some projects, which may assign within them.
+	"""
+
+	if reader is None:
+		return
+
+	failure = subroutine.domain.authorization.refusal(
+		session, reader, subroutine.permissions.TASK_WRITE, workspace_id=workspace_id
+	)
+
+	if failure in _REFUSED_EVERYWHERE:
+		subroutine.domain.authorization.authorize(
+			session, reader, subroutine.permissions.TASK_WRITE, workspace_id=workspace_id
+		)
 
 
 def assignee_for (
@@ -1517,6 +1550,8 @@ def assignee_for (
 	is the same question and was answered two other ways. This name stays because the argument
 	above is about assigning work, and it is where a reader of this module will look for it.
 	"""
+
+	_may_write_a_task_somewhere(session, workspace_id, reader)
 
 	return subroutine.domain.users.member(
 		session, workspace_id, given, field="assignee", reader=reader
