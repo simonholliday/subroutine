@@ -16,6 +16,8 @@ import re
 import socket
 import subprocess
 import sys
+import threading
+import time
 import typing
 
 import alembic.script
@@ -480,6 +482,46 @@ def _both (ran: subprocess.CompletedProcess[str]) -> str:
 	return " ".join(re.sub(r"[│╭╮╰╯─]", " ", ran.stdout + ran.stderr).split())
 
 
+def _started () -> float:
+	"""Return how long the program takes to start and stop here, asked for its version."""
+
+	began = time.monotonic()
+	_ran(subprocess.DEVNULL, "--version")
+
+	return time.monotonic() - began
+
+
+class _Late:
+	"""A writer slower than the program: it writes into a pipe ``seconds`` after it starts."""
+
+	def __init__ (self, writing: int, what: bytes, seconds: float) -> None:
+		"""Start waiting to write ``what`` to the descriptor ``writing``, then close it."""
+
+		self.writing = writing
+		self.written = False
+		self.stopped = threading.Event()
+		self.thread = threading.Thread(target=self._write, args=(what, seconds))
+		self.thread.start()
+
+	def _write (self, what: bytes, seconds: float) -> None:
+		"""Wait, then write and close, unless stopped first."""
+
+		if self.stopped.wait(seconds):
+			return
+
+		os.write(self.writing, what)
+		self.written = True
+
+	def stop (self) -> bool:
+		"""Stop waiting if it still is, close the pipe's writing end, and say whether it wrote."""
+
+		self.stopped.set()
+		self.thread.join()
+		os.close(self.writing)
+
+		return self.written
+
+
 def _a_stand_up (run: Run) -> None:
 	"""Make an instance whose #2 is an occurrence of a weekly stand-up, in metacortex."""
 
@@ -496,12 +538,13 @@ IDLE = [
 		2,
 		subroutine.cli.personal.NOTHING_CAN_CONFIRM,
 	),
-	(
-		("connections", "add", "work", "--url", "https://127.0.0.1:9"),
-		1,
-		"Nothing was piped in, so there is no token for 'work'.",
-	),
 ]
+
+#: What a token that is never handed in is refused with.
+NO_TOKEN = "Nothing was piped in, so there is no token for 'work'."
+
+#: A token shaped as the program issues them, which no instance holds.
+TOKEN = b"sr_0123abcd_notarealsecretatall\n"
 
 
 @pytest.mark.parametrize(
@@ -510,19 +553,28 @@ IDLE = [
 def test_a_question_on_a_pipe_held_open_and_idle_is_refused_at_once (
 	run: Run, arguments: tuple[str, ...], status: int, said: str
 ) -> None:
-	"""`SR#5303`: a harness's ``stdin=PIPE``, held open without writing, waited for ever."""
+	"""`SR#5303`: a harness's ``stdin=PIPE``, held open without writing, waited for ever.
+
+	**Refused at once** (`SR#5517`, NEW-A-2 of the verification of the cold review of
+	2026-11-30): a bounded wait for an answer passed every assertion here but the time it took, and
+	reversed what decision `#5285` chose. So the refusal is timed against the program's own start.
+	"""
 
 	_a_stand_up(run)
+	started = _started()
 	idle, holding = os.pipe()
 
 	try:
+		began = time.monotonic()
 		ran = _ran(idle, *arguments)
+		took = time.monotonic() - began
 
 	finally:
 		os.close(idle)
 		os.close(holding)
 
 	assert ran.returncode == status, _both(ran)
+	assert took < started + subroutine.cli.personal.STALL_SECONDS / 2, (took, started)
 	assert said in _both(ran), _both(ran)
 	assert subroutine.cli.personal.STOPPED_ARRIVING not in _both(ran), "it waited for more"
 	assert "Morning stand-up" not in run("list").output
@@ -665,3 +717,73 @@ def test_a_hyphen_reading_a_socket_that_stops_without_ending_is_refused (run: Ru
 		in _both(ran)
 	), _both(ran)
 	assert "Check the socket" not in run("list").output
+
+
+def test_a_token_from_a_writer_slower_than_the_program_is_read (run: Run) -> None:
+	"""`SR#5517`, M-1 of the cold review of 2026-11-30: ``pass show work |`` is slower than the
+	program's start while gpg asks for a passphrase, and its token was refused as never piped in.
+
+	Decision `#5515`: a pipe is waited for however slow its writer, as ``-`` waits for text. Once
+	read, the token goes on to reach the instance, which nothing listens for here.
+	"""
+
+	run("init")
+	reading, writing = os.pipe()
+	late = _Late(writing, TOKEN, _started() + 2)
+
+	try:
+		ran = _ran(reading, "connections", "add", "work", "--url", "https://127.0.0.1:9")
+
+	finally:
+		wrote = late.stop()
+		os.close(reading)
+
+	assert wrote, f"it ended before the token was written: {_both(ran)}"
+	assert NO_TOKEN not in _both(ran), _both(ran)
+	assert "work could not be reached at https://127.0.0.1:9" in _both(ran), _both(ran)
+
+
+def test_a_token_on_an_idle_socket_is_refused_at_once (run: Run) -> None:
+	"""`SR#5517`: only a pipe or a file is waited for. A socket, which is an agent's shell, keeps
+	the rule for a question, and is read only where something is already waiting in it."""
+
+	run("init")
+	started = _started()
+	ours, theirs = socket.socketpair()
+
+	try:
+		began = time.monotonic()
+		ran = _ran(theirs.fileno(), "connections", "add", "work", "--url", "https://127.0.0.1:9")
+		took = time.monotonic() - began
+
+	finally:
+		ours.close()
+		theirs.close()
+
+	assert ran.returncode == 1, _both(ran)
+	assert NO_TOKEN in _both(ran), _both(ran)
+	assert took < started + subroutine.cli.personal.STALL_SECONDS / 2, (took, started)
+
+
+def test_an_answer_slower_than_the_question_is_refused_naming_what_answers_it (run: Run) -> None:
+	"""Decision `#5285`'s accepted cost, driven (`SR#5517`, NEW-A-2 of the verification of the
+	cold review of 2026-11-30): an answer written after the question is asked is refused, so a
+	pipe-fed shell's next command is never taken for one. A wait for it, the review's remedy for
+	M-1 put where every question would meet it, passed every other test in this file."""
+
+	run("init")
+	run("add", "Collect the package from reception")
+	reading, writing = os.pipe()
+	late = _Late(writing, b"1\n", _started() + 2)
+
+	try:
+		ran = _ran(reading, "done")
+
+	finally:
+		wrote = late.stop()
+		os.close(reading)
+
+	assert not wrote, f"it waited for the answer: {_both(ran)}"
+	assert ran.returncode == 2, _both(ran)
+	assert subroutine.cli.personal.NOTHING_CAN_ANSWER in _both(ran), _both(ran)
+	assert "Collect the package from reception" in run("list").output

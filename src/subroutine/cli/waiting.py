@@ -32,6 +32,24 @@ def ready (descriptor: int, mode: int) -> bool:
 	return bool(answered)
 
 
+def arrives (descriptor: int, mode: int) -> bool:
+	"""Wait, however long, until a read of ``descriptor`` would return - `SR#5517`.
+
+	Decision `#5515`: a token handed to ``connections add`` through a pipe or a file is waited for
+	as ``-`` waits for text, so ``pass show work`` may ask for its passphrase first. ``True`` once
+	something has arrived or the input has ended. **Where that cannot be asked**, as of a pipe on
+	Windows, it is taken as :func:`ready` takes it, so a pipe or a file is read as before `SR#5303`.
+	"""
+
+	try:
+		answered, _writing, _failing = select.select([descriptor], [], [])
+
+	except (OSError, ValueError):
+		return not stat.S_ISSOCK(mode)
+
+	return bool(answered)
+
+
 def read_to_the_end (descriptor: int, seconds: float) -> bytes | None:
 	"""Return everything ``descriptor`` holds, read to its end, or ``None`` where it stalls.
 

@@ -5938,6 +5938,28 @@ def _default_project (
 	return named
 
 
+def _a_token_is_handed_in () -> bool:
+	"""Say whether standard input holds a token to read, waiting for a pipe's writer - `SR#5517`.
+
+	Decision `#5515`: a pipe or a file is waited for however slow its writer, then read; a socket
+	only where something is already waiting, as a question asks; anything else, ``/dev/null``
+	among them, is not read. **Where the descriptor cannot be asked**, as of ``CliRunner``'s
+	replacement stream, it is asked as a question is.
+	"""
+
+	try:
+		descriptor = sys.stdin.fileno()
+		mode = os.fstat(descriptor).st_mode
+
+	except (AttributeError, OSError, ValueError):
+		return _an_answer_is_waiting()
+
+	if stat.S_ISFIFO(mode) or stat.S_ISREG(mode):
+		return subroutine.cli.waiting.arrives(descriptor, mode)
+
+	return stat.S_ISSOCK(mode) and _an_answer_is_waiting()
+
+
 def _asked_for_a_token (program: Program, name: str) -> str:
 	"""Ask for a connection's token, or take it from a pipe when there is one.
 
@@ -5946,14 +5968,16 @@ def _asked_for_a_token (program: Program, name: str) -> str:
 	A pipe is the scripted path, so that 'pass show work' can supply one without either.
 	"""
 
-	# **Read only where a line is already waiting** (`SR#5153`, `SR#5303`): a socket, which is an
-	# agent's shell, or a pipe held open and idle, was read from and waited for ever on a line that
-	# was not coming. One that stops arriving without ending is refused after `STALL_SECONDS`.
+	# **A pipe or a file is waited for, however slow its writer** (`SR#5517`, decision `#5515`), as
+	# '-' waits for text, so 'pass show' may ask for its passphrase first. A socket, which is an
+	# agent's shell, is read only where a line is already waiting (`SR#5153`, `SR#5303`), and
+	# anything else is not read. A token that stops arriving without ending is refused after
+	# `STALL_SECONDS`.
 	if not _a_terminal_is_attached():
 		try:
 			piped = (
 				_answer_read(lambda: sys.stdin.readline().strip())
-				if _an_answer_is_waiting()
+				if _a_token_is_handed_in()
 				else ""
 			)
 
