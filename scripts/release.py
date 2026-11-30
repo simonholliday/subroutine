@@ -29,8 +29,10 @@ this stops at a commit and a tag, and prints the two commands that finish the jo
 """
 
 import argparse
+import contextlib
 import datetime
 import json
+import os
 import pathlib
 import re
 import signal
@@ -331,24 +333,29 @@ def _rehearse () -> str | None:
 	      "package index and takes about half an hour.")
 
 	rehearsal = subprocess.Popen(
-		[sys.executable, str(ROOT / "scripts" / "rehearse_upgrade.py")], cwd=ROOT
+		[sys.executable, str(ROOT / "scripts" / "rehearse_upgrade.py")],
+		cwd=ROOT,
+		start_new_session=True,
 	)
 
 	# **Given time to put away what it made** (`SR#5327`, L-3 of the cold review of 2026-11-11):
 	# ``subprocess.run`` kills its child a quarter of a second after an interrupt, so the
 	# rehearsal's own clean-up never ran, and its database and work directory were left behind.
-	# Told to stop as well, for an interrupt that reached this process alone.
+	# **Told to stop through its whole group** (`SR#5533`, L-4 of the cold review of 2026-11-30):
+	# told alone, the command it was running went on - for up to an hour, for a sweep - and the
+	# time given ran out before the clean-up began. In a session of its own, so this forwarding is
+	# the one way an interrupt reaches it, and the same whether it began at a terminal or not.
 	try:
 		code = rehearsal.wait()
 
 	except KeyboardInterrupt:
-		rehearsal.send_signal(signal.SIGINT)
+		_to_its_group(rehearsal, signal.SIGINT)
 
 		try:
 			rehearsal.wait(timeout=REHEARSAL_STOPS_SECONDS)
 
 		except subprocess.TimeoutExpired:
-			rehearsal.kill()
+			_to_its_group(rehearsal, signal.SIGKILL)
 			rehearsal.wait()
 			print(
 				f"The rehearsal did not stop within {REHEARSAL_STOPS_SECONDS} seconds and was"
@@ -366,6 +373,15 @@ def _rehearse () -> str | None:
 		"  What it found is listed above. Fix it, then cut again; "
 		"'python scripts/rehearse_upgrade.py' runs it on its own."
 	)
+
+
+def _to_its_group (process: subprocess.Popen[bytes], number: int) -> None:
+	"""Send a signal to a process started in a session of its own, and to everything it started,
+	as a terminal's Ctrl-C reaches every process of the job in front of it - `SR#5533`."""
+
+	# Gone already, between the interrupt and this, is the outcome the signal was for.
+	with contextlib.suppress(ProcessLookupError):
+		os.killpg(process.pid, number)
 
 
 def _when_measured () -> str:

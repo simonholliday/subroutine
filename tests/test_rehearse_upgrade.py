@@ -129,10 +129,16 @@ def test_one_fault_on_every_item_is_one_line_naming_everybody_who_met_it (
 		(124, "It did not finish within 300 seconds.", True),
 		(-9, "", True),
 		(1, "local could not be read: no such column: task.ref", True),
+		(
+			1,
+			"/home/you/.config/subroutine/credentials.toml could not be read: Permission denied",
+			False,
+		),
 	],
 	ids=["an answer", "a refusal", "a command line this build does not take", "a traceback",
 	     "the program's own crash report", "a command that hung", "a process killed",
-	     "an SQL error the local client words as unreadable"],
+	     "an SQL error the local client words as unreadable",
+	     "a file another sentence says could not be read"],
 )
 def test_what_counts_as_a_crash (
 	rehearsal: types.ModuleType, code: int, said: str, crash: bool
@@ -445,6 +451,7 @@ class _Interrupted:
 		"""Remember whether it stops when asked."""
 
 		self.stops = stops
+		self.pid = 424242
 		self.waits: list[float | None] = []
 		self.signals: list[int] = []
 		self.killed = False
@@ -486,16 +493,31 @@ def test_a_release_interrupted_mid_rehearsal_gives_it_time_to_put_away (
 
 	release = _load("release")
 	child = _Interrupted(stops)
-	monkeypatch.setattr(release.subprocess, "Popen", lambda *_arguments, **_options: child)
+	started: dict[str, typing.Any] = {}
+	grouped: list[tuple[int, int]] = []
+
+	def starting (*_arguments: typing.Any, **options: typing.Any) -> _Interrupted:
+		"""Record how the rehearsal is started, and hand back the stand-in."""
+
+		started.update(options)
+
+		return child
+
+	monkeypatch.setattr(release.subprocess, "Popen", starting)
+	monkeypatch.setattr(release.os, "killpg", lambda pid, number: grouped.append((pid, number)))
 
 	with pytest.raises(KeyboardInterrupt):
 		release._rehearse()
 
 	said = capsys.readouterr().out
+	ended = [] if stops else [(child.pid, signal.SIGKILL)]
 
-	assert child.signals == [signal.SIGINT]
+	# **To its whole group** (`SR#5533`, L-4 of the cold review of 2026-11-30): told alone, the
+	# command it was running went on, and the time given ran out before its clean-up began.
+	assert started.get("start_new_session") is True, started
+	assert grouped == [(child.pid, signal.SIGINT), *ended], grouped
+	assert child.signals == [] and child.killed is False, "the rehearsal was told alone"
 	assert child.waits[:2] == [None, release.REHEARSAL_STOPS_SECONDS]
-	assert child.killed is not stops
 	assert ("may be left behind" in said) is not stops, said
 
 

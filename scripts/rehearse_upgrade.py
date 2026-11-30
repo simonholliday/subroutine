@@ -1,5 +1,5 @@
-"""Rehearse the upgrade from the last release to this build, and refuse on a server error or
-a crash.
+"""Rehearse the upgrade from the last release to this build, and refuse on a server error, a lost
+read or a crash.
 
 Item ``#5063``. **The suite cannot see an upgrade, by construction**: it builds its schema from the
 models and seeds from the current code, so no test holds a row only an older release would have
@@ -18,11 +18,13 @@ work of every kind and state - and then meets it with this build, on SQLite and 
 3. every read again, after it;
 4. the terminal's commands, reads and writes, as somebody does the morning after.
 
-**It refuses on a server error, a crash, or a step that did not work** - a read answered 5xx (bar
-``/readyz``'s 503 before the upgrade, which is it doing its job), an upgrade that failed, a
-command that crashed or that this build does not take as written, and a step of the fill the
-release could not do. A refusal is any other answer and is not a fault: the commands are every
-kind of person's, and a viewer is meant to be turned away.
+**It refuses on a server error, a lost read, a crash, or a step that did not work** - a read
+answered 5xx (bar ``/readyz``'s 503 before the upgrade, which is it doing its job), a read answered
+before the upgrade and refused after it, a read route the sweep never asked, the revoked calendar
+feed answered or never asked, an upgrade that failed, a command that crashed - an exit 1 saying the
+database could not be read among them - or that this build does not take as written, and a step
+of the fill the release could not do. A refusal is any other answer and is not a fault: the
+commands are every kind of person's, and a viewer is meant to be turned away.
 
   python scripts/rehearse_upgrade.py                # from the newest release in docs/releases.json
   python scripts/rehearse_upgrade.py --from 0.9.13  # from another
@@ -330,8 +332,10 @@ def server_errors (answers: list[dict[str, typing.Any]], *, before_upgrade: bool
 #: words>"*, which exits 1 as every refusal does. Its hint sends the reader to check the database is
 #: reachable, and in a rehearsal the database is on this machine and has just answered, so here it
 #: is an SQL error the build met and never a refusal. A string, since this must not import the
-#: build; ``tests/test_rehearse_upgrade.py`` holds it to the client's own sentence.
-UNREADABLE = " could not be read: "
+#: build; ``tests/test_rehearse_upgrade.py`` holds it to the client's own sentence. **Named by the
+#: rehearsal's connection** (`SR#5533`, L-4 of the cold review of 2026-11-30), ``local``: five
+#: other sentences say a file *could not be read*, and a phrase matching six to mean one is loose.
+UNREADABLE = "local could not be read: "
 
 
 def lost (before: list[dict[str, typing.Any]], after: list[dict[str, typing.Any]]) -> list[str]:
@@ -1167,8 +1171,8 @@ def main (argv: list[str] | None = None) -> int:
 		return 1
 
 	print(
-		f"\nThe upgrade from {version} passed the rehearsal: no server error, no crash, every "
-		"step done."
+		f"\nThe upgrade from {version} passed the rehearsal: no server error, no read lost, no "
+		"crash, every route asked and every step done."
 	)
 
 	return 0

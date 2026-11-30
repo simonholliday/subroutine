@@ -173,7 +173,10 @@ def test_a_rehearsal_with_those_problems_fails_and_says_each_one (
 
 	if swept == "sound":
 		assert code == 0, said
-		assert "The upgrade from 0.10.0 passed the rehearsal" in said, said
+		assert (
+			"The upgrade from 0.10.0 passed the rehearsal: no server error, no read lost, no "
+			"crash, every route asked and every step done."
+		) in said, said
 
 		return
 
