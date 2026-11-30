@@ -692,11 +692,14 @@ def _warn_a_service_named_the_first_account (system: str, named: str) -> None:
 	if not _looks_like_a_service(system):
 		return
 
+	# **Under its profile** (`SR#5529`, L-1 of the cold review of 2026-11-30): typed as written
+	# under `--profile`, the note made an administrator of the default instance instead.
+	you = subroutine.db.migrate.command("user", "create", "<you>", "--superuser")
+	role = subroutine.db.migrate.command("user", "add", "<you>", "--role", "admin")
 	_warn(
 		f"The first account, which administers this instance, is named {named}, after the "
 		"system account running this, which looks like a service rather than a person. To "
-		"administer it as yourself: subroutine user create <you> --superuser, then subroutine "
-		"user add <you> --role admin"
+		f"administer it as yourself: {you}, then {role}"
 	)
 
 
@@ -2161,7 +2164,7 @@ def database_backup (
 	for schema in written.left_out:
 		_say(
 			f"Left out schema {schema}, set aside by a restore that did not finish - it is not in "
-			"this backup. 'subroutine doctor' says what to do about it."
+			f"this backup. '{subroutine.db.migrate.command('doctor')}' says what to do about it."
 		)
 
 
@@ -3115,6 +3118,16 @@ def _credential_state (token: subroutine.views.Token, reading: Reading) -> str:
 	return f"until {reading.day(token.expires_at)}"
 
 
+def _revoking (prefix: str) -> str:
+	"""Return the command that stops a credential this instance issued working - `SR#5529`.
+
+	**Under its profile** (L-1 of the cold review of 2026-11-30): typed as written under
+	``--profile scratch``, it asked the default instance to revoke a credential scratch issued.
+	"""
+
+	return subroutine.db.migrate.command("token", "revoke", prefix)
+
+
 @agent_app.command("create")
 def agent_create (
 	name: str = typer.Argument("", help="What to call the agent, e.g. 'claude'."),
@@ -3361,7 +3374,7 @@ def agent_create (
 				f"The credential could not be written to {handover.settings}: "
 				f"{getattr(error, 'strerror', None) or error}.",
 				f"Put it in that file by hand as {variable}, as docs/connecting.md shows, or "
-				f"stop it working with 'subroutine token revoke {minted.prefix}'.",
+				f"stop it working with '{_revoking(minted.prefix)}'.",
 			)
 
 	if presented is not None:
@@ -3411,7 +3424,7 @@ def agent_create (
 		if placed.replaced is not None:
 			_say(
 				f"It replaces credential {placed.replaced}…, which works until "
-				f"'subroutine token revoke {placed.replaced}'."
+				f"'{_revoking(placed.replaced)}'."
 			)
 
 		# **The instance named beside the credential, and why** (`#4772`, decision `#4774`). The

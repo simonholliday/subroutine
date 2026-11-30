@@ -866,7 +866,8 @@ def test_a_clean_under_a_profile_is_refused_before_anything_is_listed_or_removed
 	printed = capsys.readouterr().out
 
 	assert "Unset SUBROUTINE_PROFILE and run it again" in printed, printed
-	assert printed.rstrip().endswith("subroutine profile destroy probe"), printed
+	# With its confirmation (`SR#5529`): `profile destroy` refuses a name alone.
+	assert printed.rstrip().endswith("subroutine profile destroy probe --confirm probe"), printed
 	assert not _outcomes(printed, "database"), f"a database was listed:\n{printed}"
 	assert not _outcomes(printed, "data"), f"the data directory was listed:\n{printed}"
 	assert all(path.exists() for path in made.values()), "something was removed"

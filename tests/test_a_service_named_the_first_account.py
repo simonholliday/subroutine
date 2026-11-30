@@ -43,9 +43,11 @@ def _initialised (
 	shell: str,
 	defs: str | None = "UID_MIN\t\t\t 1000\n",
 	arguments: typing.Sequence[str] = (),
+	profile: str | None = None,
 ) -> str:
 	"""Run ``init`` as a system account called ``subroutine`` with this id and shell, under this
-	``/etc/login.defs`` or none, and return what it printed on one line."""
+	``/etc/login.defs`` or none, and under ``profile`` where one is given, and return what it
+	printed on one line."""
 
 	record = pwd.struct_passwd(("subroutine", "x", uid, uid, "", "/nonexistent", shell))
 
@@ -69,7 +71,8 @@ def _initialised (
 	monkeypatch.setattr(subroutine.cli.main, "LOGIN_DEFS", defined)
 	subroutine.cli.main._said_unknown_settings = False
 
-	ran = typer.testing.CliRunner().invoke(subroutine.cli.main.app, ["init", *arguments])
+	given = [] if profile is None else ["--profile", profile]
+	ran = typer.testing.CliRunner().invoke(subroutine.cli.main.app, [*given, "init", *arguments])
 
 	assert ran.exit_code == 0, ran.output
 
@@ -99,6 +102,22 @@ def test_init_says_so_when_a_service_named_the_first_account (
 	said = _initialised(monkeypatch, tmp_path, uid=uid, shell=shell, defs=defs)
 
 	assert said.startswith("Ready.") and SAID in said, said
+
+
+def test_under_a_profile_the_note_names_it (
+	home: pathlib.Path, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	"""`SR#5529`, L-1 of the cold review of 2026-11-30: typed as written under ``--profile``, the
+	two steps made somebody an administrator of the default instance instead."""
+
+	said = _initialised(
+		monkeypatch, tmp_path, uid=998, shell="/usr/sbin/nologin", profile="scratch"
+	)
+
+	assert (
+		"To administer it as yourself: subroutine --profile scratch user create <you> --superuser, "
+		"then subroutine --profile scratch user add <you> --role admin"
+	) in said, said
 
 
 @pytest.mark.parametrize(

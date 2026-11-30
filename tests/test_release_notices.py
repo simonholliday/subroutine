@@ -402,6 +402,23 @@ def test_the_browser_writes_the_instance_notice_as_the_views_do (tmp_path: pathl
 	)
 
 
+def test_under_a_profile_whoami_s_notice_is_the_browser_s_and_the_log_names_it (
+	tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	"""`SR#5529`, L-1 of the cold review of 2026-11-30: said of a served instance, whose profile
+	this process cannot know, the notice named this process's own, as the browser never did. The
+	instance's own log line is the one place its profile is known, and names it."""
+
+	monkeypatch.setenv(subroutine.config.PROFILE_VARIABLE, "scratch")
+	answers = [_me(case) for case in CASES]
+	views = [subroutine.views.instance_behind(me) for me in answers]
+	_level, logged = subroutine.views.instance_log_line(ANSWERED, running="0.8.18") or (None, "")
+
+	assert _in_the_browser(tmp_path, [me.model_dump(mode="json") for me in answers]) == views
+	assert "run 'subroutine db upgrade', then start it" in (views[2] or ""), views[2]
+	assert "run 'subroutine --profile scratch db upgrade', then start it" in logged, logged
+
+
 def test_an_administrator_through_the_agent_tools_is_told_the_instance_is_behind (
 	tmp_path: pathlib.Path,
 ) -> None:

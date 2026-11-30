@@ -6676,19 +6676,26 @@ def plugin_behind_in_words (name: str, running: str, newest: str) -> str:
 	)
 
 
-def instance_behind_in_words (running: str, lag: subroutine.releases.Lag) -> str:
+def instance_behind_in_words (
+	running: str, lag: subroutine.releases.Lag, *, upgrade: str = "subroutine db upgrade"
+) -> str:
 	"""Say that the instance is behind, and what upgrading it involves.
 
 	**Whether the database moves is the half that matters** (`#321`): it is the difference
 	between planning an outage and meeting one halfway through an install. The steps are
 	``docs/hosting.md``'s, in its order - stop, install, migrate, start - so nothing new serves an
 	old database. The browser writes this same sentence, in ``instanceBehind``.
+
+	**``upgrade`` is bare unless the caller is the instance itself** (`SR#5529`, L-1 of the cold
+	review of 2026-11-30). Said to somebody whose connection reaches a served instance, its
+	profile is that server's, which this process cannot know, so naming this one's sent them to
+	another; the server's own log line passes its own.
 	"""
 
 	if lag.moves_the_schema:
 		how = (
 			"Upgrading it changes the database, so plan a short outage: stop it, install the new "
-			f"version, run '{subroutine.db.migrate.command('db', 'upgrade')}', then start it."
+			f"version, run '{upgrade}', then start it."
 		)
 
 	else:
@@ -6856,7 +6863,12 @@ def instance_log_line (
 
 	found = subroutine.releases.lag(running, asked.record.releases)
 
-	return None if found is None else (logging.WARNING, instance_behind_in_words(running, found))
+	if found is None:
+		return None
+
+	upgrade = subroutine.db.migrate.command("db", "upgrade")
+
+	return (logging.WARNING, instance_behind_in_words(running, found, upgrade=upgrade))
 
 
 def token (

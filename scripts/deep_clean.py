@@ -918,10 +918,14 @@ def main (
 	profile = os.environ.get(subroutine.config.PROFILE_VARIABLE, "").strip()
 
 	if profile:
+		# **With its confirmation** (`SR#5529`, L-1 of the cold review of 2026-11-30): ``profile
+		# destroy`` refuses a name alone, so the line as printed was refused.
+		quoted = shlex.quote(profile)
+
 		print(
 			f"A profile is set ({profile}), and this removes the ordinary install, every profile in"
 			f" it included. Unset {subroutine.config.PROFILE_VARIABLE} and run it again, or remove"
-			f" that profile alone: subroutine profile destroy {shlex.quote(profile)}"
+			f" that profile alone: subroutine profile destroy {quoted} --confirm {quoted}"
 		)
 
 		return 1
