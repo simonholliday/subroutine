@@ -280,11 +280,13 @@ upgrade involves.
   shell hands a command a socket, and a harness a pipe it holds open, and there `done`, `add`,
   `comment` and `defer` waited for ever, as did a `-` for piped text such as `--body -`, which reads
   a pipe or a file to its end and a socket only when something is already in it. `echo 42 |
-  subroutine done` still answers. `connections add` reads a token from a pipe or a file however slow
-  its writer, as `-` reads text, so `pass show` may ask for its passphrase first, and from a socket
-  only where one is already waiting; `db restore` of a backup on an older schema refuses before it
-  starts where it could not ask about upgrading it; and `doc edit` with nothing named, and a
-  protected instance's restore or removal, refuse rather than crash when standard input is closed.
+  subroutine done` still answers, and an answer is read one line at a time, so a question in a
+  script fed to a shell takes one line and the script goes on after it. `connections add` reads a
+  token from a pipe or a file however slow its writer, as `-` reads text, so `pass show` may ask for
+  its passphrase first, and from a socket only where one is already waiting, and refuses what is not
+  shaped as a token before sending it anywhere; `db restore` of a backup on an older schema refuses
+  before it starts where it could not ask about upgrading it; and `doc edit` with nothing named, and
+  a protected instance's restore or removal, refuse rather than crash when standard input is closed.
 
 - **An export taken by anybody but an administrator of accounts can be rebuilt.** Its
   `users.jsonl` holds the accounts within your reach, while its tasks, comments and events still

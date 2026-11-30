@@ -1836,7 +1836,7 @@ def test_nothing_is_written_when_the_instance_cannot_be_reached (
 			"work",
 			"--url",
 			nowhere,
-			input="sr_whatever\n",
+			input="sr_0123abcd_whatever\n",
 			expect=1,
 		)
 
@@ -1861,7 +1861,7 @@ def test_a_credential_the_instance_refuses_leaves_nothing_behind (
 			"work",
 			"--url",
 			remote.url,
-			input="sr_notthetokenyouwerelookingfor\n",
+			input="sr_0123abcd_notthetokenyouwerelookingfor\n",
 			expect=1,
 		)
 

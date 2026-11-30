@@ -47,6 +47,7 @@ import typer
 import typer.core
 
 import subroutine.addressing
+import subroutine.auth
 import subroutine.claude_code
 import subroutine.cli.output
 import subroutine.cli.waiting
@@ -5975,11 +5976,10 @@ def _asked_for_a_token (program: Program, name: str) -> str:
 	# `STALL_SECONDS`.
 	if not _a_terminal_is_attached():
 		try:
-			piped = (
-				_answer_read(lambda: sys.stdin.readline().strip())
-				if _a_token_is_handed_in()
-				else ""
-			)
+			piped = _answer_read(lambda: _a_line().strip()) if _a_token_is_handed_in() else ""
+
+		except _Ended:
+			piped = ""
 
 		except _Stalled:
 			program.stop(
@@ -5989,7 +5989,7 @@ def _asked_for_a_token (program: Program, name: str) -> str:
 			)
 
 		if piped:
-			return piped
+			return _shaped_as_a_token(program, name, piped)
 
 		program.stop(
 			f"Nothing was piped in, so there is no token for {name!r}.",
@@ -6004,7 +6004,26 @@ def _asked_for_a_token (program: Program, name: str) -> str:
 			"Issue one on that instance with 'subroutine token create', then try again.",
 		)
 
-	return typed
+	return _shaped_as_a_token(program, name, typed)
+
+
+def _shaped_as_a_token (program: Program, name: str, given: str) -> str:
+	"""Return ``given`` where it is shaped as a token, and refuse it before it is sent anywhere.
+
+	`SR#5522` (NEW-A-1 of the verification of the cold review of 2026-11-30): in a script fed to a
+	shell, ``connections add`` with no pipe of its own read the script's next line as the token and
+	sent it to the instance as a credential. Nothing issued here has any other shape, so the line
+	is refused without a request, and nothing of it is quoted back.
+	"""
+
+	if subroutine.auth.parse_token(given) is None:
+		program.stop(
+			f"What was handed in for {name!r} is not a token, so it was not sent anywhere.",
+			"Hand in the token alone, as 'subroutine token create' prints it, or pass "
+			"--token-command with the command that prints it.",
+		)
+
+	return given
 
 
 def _reaching (
@@ -13019,12 +13038,7 @@ def _which_occurrences (
 		# handed a question.
 		try:
 			answer = _answer_read(
-				lambda: str(
-					typer.prompt(
-						"That repeats. Change just this one, or every one from now on? [j/e]",
-						err=True,
-					)
-				)
+				lambda: _put("That repeats. Change just this one, or every one from now on? [j/e]")
 			)
 
 		except _Ended:
@@ -13069,7 +13083,7 @@ def _asked (given: str, question: str) -> str:
 
 	# To stderr, so that a `--json` reader on stdout is never handed a prompt (see `add`).
 	try:
-		return _answer_read(lambda: str(typer.prompt(question, err=True)))
+		return _answer_read(lambda: _put(question))
 
 	except _Ended:
 		raise _UsageError(f"{question} {NOTHING_CAN_ANSWER}") from None
@@ -13092,10 +13106,95 @@ class _Stalled (Exception):
 	"""Raised where input that is not a terminal stopped arriving without ending - `SR#5303`."""
 
 
-#: **Whether an answer has been read from this input** (`SR#5303`): what was read with it may hold
-#: the next one, which the input itself no longer shows, so a later question is asked anyway, and
-#: :data:`STALL_SECONDS` bounds the wait where it holds nothing more.
-_ANSWERED_HERE: list[bool] = [False]
+def _put (question: str) -> str:
+	"""Put ``question`` on standard error and return the answer - `SR#5522`.
+
+	At a terminal it is asked as ever, and asked again where nothing is typed. Elsewhere one line
+	is read (:func:`_a_line`), skipping blank ones as the terminal's question does.
+	"""
+
+	if _a_terminal_is_attached():
+		return str(typer.prompt(question, err=True))
+
+	typer.echo(f"{question}: ", err=True, nl=False)
+
+	while True:
+		answer = _a_line()
+
+		if answer.strip():
+			return answer
+
+
+def _agreed (question: str, *, default: bool) -> bool:
+	"""Ask ``question`` as a yes or no, and return the answer - `SR#5522`.
+
+	At a terminal it is ``typer.confirm``. Elsewhere one line is read at a time, read as that
+	confirmation reads it: *y* or *yes*, *n* or *no*, nothing for ``default``, and anything else
+	asked again.
+	"""
+
+	if _a_terminal_is_attached():
+		return bool(typer.confirm(question, default=default))
+
+	choices = "Y/n" if default else "y/N"
+
+	while True:
+		typer.echo(f"{question} [{choices}]: ", nl=False)
+		answer = _a_line().strip().lower()
+
+		if answer in ("y", "yes"):
+			return True
+
+		if answer in ("n", "no"):
+			return False
+
+		if not answer:
+			return default
+
+		typer.echo("Error: invalid input", err=True)
+
+
+def _a_line () -> str:
+	"""Read one line of input that is not a terminal, and nothing after it - `SR#5522`.
+
+	Decision `#5515` (NEW-A-1 of the verification of the cold review of 2026-11-30): a question
+	takes one line and leaves the rest for whatever reads next, as a shell's own ``read`` does. So
+	it reads its descriptor a byte at a time: ``sys.stdin`` reads ahead as far as it can, and a
+	question in a script fed to a shell swallowed the lines after its answer, which never ran.
+	**Every read of a question's answer goes through here**, since a byte read ahead into that
+	buffer is a byte the next read here would never see. Where there is no descriptor, as in
+	``CliRunner``, the stream is read a line at a time. Raises :class:`_Ended` where the input
+	ends before anything, and returns the line without its end.
+	"""
+
+	try:
+		descriptor = sys.stdin.fileno()
+
+	except (AttributeError, OSError, ValueError):
+		line = sys.stdin.readline() if sys.stdin is not None else ""
+
+		if not line:
+			raise _Ended() from None
+
+		return line.rstrip("\r\n")
+
+	taken = bytearray()
+
+	while True:
+		byte = os.read(descriptor, 1)
+
+		if not byte:
+			if not taken:
+				raise _Ended()
+
+			break
+
+		if byte == b"\n":
+			break
+
+		taken += byte
+
+	return taken.decode(sys.stdin.encoding or "utf-8", errors="replace").rstrip("\r")
 
 
 def _answer_read (ask: typing.Callable[[], _Answer]) -> _Answer:
@@ -13120,9 +13219,6 @@ def _answer_read (ask: typing.Callable[[], _Answer]) -> _Answer:
 			raise
 
 		raise _Ended() from None
-
-	if not terminal:
-		_ANSWERED_HERE[0] = True
 
 	return answer
 
@@ -13181,10 +13277,11 @@ def _somebody_can_answer () -> bool:
 def _an_answer_is_waiting () -> bool:
 	"""Say whether standard input, a pipe, a file or a socket, holds an answer now - `SR#5303`.
 
-	**Without reading it**: a read would return at once, with something or at its end, or an answer
-	was already read from it (:data:`_ANSWERED_HERE`). An input that has ended is waiting too, and
-	the question then refuses it, since an end answers nothing. ``False`` wherever the question
-	cannot be put, which includes a closed standard input and ``CliRunner``'s replacement stream.
+	**Without reading it**: a read would return at once, with something or at its end. Nothing is
+	read past an answer's line (:func:`_a_line`), so what the input shows is all there is. An input
+	that has ended is waiting too, and the question then refuses it, since an end answers nothing.
+	``False`` wherever the question cannot be put, which includes a closed standard input and
+	``CliRunner``'s replacement stream.
 	"""
 
 	try:
@@ -13197,7 +13294,7 @@ def _an_answer_is_waiting () -> bool:
 	if not (stat.S_ISFIFO(mode) or stat.S_ISREG(mode) or stat.S_ISSOCK(mode)):
 		return False
 
-	return _ANSWERED_HERE[0] or subroutine.cli.waiting.ready(descriptor, mode)
+	return subroutine.cli.waiting.ready(descriptor, mode)
 
 
 def confirmed (question: str, *, default: bool = False) -> bool:
@@ -13211,7 +13308,7 @@ def confirmed (question: str, *, default: bool = False) -> bool:
 	answerable(question)
 
 	try:
-		return _answer_read(lambda: bool(typer.confirm(question, default=default)))
+		return _answer_read(lambda: _agreed(question, default=default))
 
 	except _Ended:
 		raise _UsageError(f"{question} {NOTHING_CAN_CONFIRM}") from None

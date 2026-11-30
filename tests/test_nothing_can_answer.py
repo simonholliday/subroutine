@@ -787,3 +787,82 @@ def test_an_answer_slower_than_the_question_is_refused_naming_what_answers_it (r
 	assert ran.returncode == 2, _both(ran)
 	assert subroutine.cli.personal.NOTHING_CAN_ANSWER in _both(ran), _both(ran)
 	assert "Collect the package from reception" in run("list").output
+
+
+def _scripted (tmp_path: pathlib.Path, lines: list[str], *, piped: bool) -> str:
+	"""Run ``lines`` as a script a shell reads from standard input, and return what it printed.
+
+	Piped, as ``cat script | bash``, or as a file, as ``bash < script``. ``SUBROUTINE`` in a line is
+	this program, run as the test's own interpreter runs it.
+	"""
+
+	program = f"{sys.executable} -m subroutine"
+	script = tmp_path / "script.sh"
+	script.write_text("".join(line.replace("SUBROUTINE", program) + "\n" for line in lines))
+	command = f"cat {script} | bash" if piped else f"bash < {script}"
+	ran = subprocess.run(
+		["sh", "-c", command],
+		stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=False,
+	)
+
+	return ran.stdout + ran.stderr
+
+
+@pytest.mark.parametrize("piped", [True, False], ids=["cat script | bash", "bash < script"])
+def test_a_question_in_a_script_takes_one_line_and_the_script_goes_on (
+	run: Run, tmp_path: pathlib.Path, piped: bool
+) -> None:
+	"""`SR#5522`, decision `#5515` (NEW-A-1 of the verification of the cold review of
+	2026-11-30): the question took the script's next line as its answer and read the lines after
+	it into a buffer of its own, so they never ran. One line is taken now, and the rest run."""
+
+	run("init")
+	run("add", "Collect the package from reception")
+	said = _scripted(
+		tmp_path, ["SUBROUTINE done", "echo second", "echo third", "echo fourth"], piped=piped
+	)
+
+	assert "third" in said and "fourth" in said, said
+	assert "second" not in said.replace("echo second", ""), "the line taken ran as well"
+	assert "Collect the package from reception" in run("list").output
+
+
+@pytest.mark.parametrize("piped", [True, False], ids=["cat script | bash", "bash < script"])
+def test_a_number_on_the_next_line_answers_and_the_line_after_it_runs (
+	run: Run, tmp_path: pathlib.Path, piped: bool
+) -> None:
+	"""`SR#5522`: the line already waiting is taken as the answer, which decision `#5285` keeps
+	for ``echo 42 | subroutine done``, and the script goes on after it."""
+
+	run("init")
+	run("add", "Collect the package from reception")
+	said = _scripted(tmp_path, ["SUBROUTINE done", "1", "echo after"], piped=piped)
+
+	assert "after" in said, said
+	assert "Collect the package from reception" not in run("list").output, said
+
+
+def test_a_script_line_taken_for_a_token_is_never_sent (run: Run, tmp_path: pathlib.Path) -> None:
+	"""`SR#5522`: ``connections add`` with no pipe of its own, in a script fed to a shell, took the
+	script's next line as the token and sent it to the instance as a credential. It is not shaped
+	as one, so it is refused before any request, and the script goes on."""
+
+	run("init")
+	said = _scripted(
+		tmp_path,
+		["SUBROUTINE connections add work --url https://127.0.0.1:9", "echo kept", "echo after"],
+		piped=True,
+	)
+
+	assert "What was handed in for 'work' is not a token, so it was not sent anywhere." in said
+	assert "could not be reached" not in said, said
+	assert "after" in said, said
+	assert "connections.work" not in _configured(), said
+
+
+def _configured () -> str:
+	"""Return what this test's configuration file says, or nothing where there is none."""
+
+	path = subroutine.config.config_file_path()
+
+	return path.read_text() if path.exists() else ""
