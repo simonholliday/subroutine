@@ -3144,6 +3144,18 @@ def test_an_agent_made_by_an_agent_says_how_its_person_takes_it_on (
 	assert "Answers to" not in answer
 
 
+def test_agent_create_s_help_names_who_may_hand_an_agent_over (
+	run: typing.Callable[..., typer.testing.Result],
+) -> None:
+	"""`SR#5525`: the help said only a person may run the command that hands an agent over, where
+	it takes a person who may make accounts, as the line above says and the instance refuses."""
+
+	said = " ".join(run("agent", "create", "--help").output.split())
+
+	assert "only a person who may make accounts can run" in said, said
+	assert "only a person may run" not in said, said
+
+
 def test_setting_an_agent_up_reaches_a_served_instance (
 	two: Remote, run: typing.Callable[..., typer.testing.Result]
 ) -> None:

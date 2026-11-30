@@ -3213,7 +3213,7 @@ def agent_create (
 
 	It says whom the agent answers to, which is whoever ran it. When that is another agent, it
 	prints the one command that hands the new one to the person that agent answers to, which
-	only a person may run.
+	only a person who may make accounts can run.
 	"""
 
 	workspace = _named_on_the_command_line(workspace, "agent create")
