@@ -18,6 +18,9 @@ hidden from either kind is hidden from both again. **A project stating one list 
 from its workspace** (`SR#5323`, L-2 of the cold review of 2026-11-11): each list inherits on its
 own here, and in the revision before a project's one list replaces its workspace's whole, so a
 project hiding only ``draft`` under a workspace hiding ``blocked`` would show ``blocked`` again.
+**Or from the nearest project above it that states it** (`SR#5532`, L-3 of the cold review of
+2026-11-30), since a project inherits from its parent before its workspace: ``web/ops`` hiding only
+``draft`` under ``web`` hiding ``blocked`` showed ``blocked`` again too.
 
 Revision ID: 507ebc014a86
 Revises: bc50ce7db4bc
@@ -30,6 +33,7 @@ so a half-converted file would read worse than either convention applied consist
 """
 
 import typing
+import uuid
 
 import sqlalchemy
 from alembic import op
@@ -59,11 +63,13 @@ project = sqlalchemy.table(
     'project',
     sqlalchemy.column('id'),
     sqlalchemy.column('workspace_id'),
+    sqlalchemy.column('path', sqlalchemy.String()),
     sqlalchemy.column('settings', sqlalchemy.JSON()),
 )
 
-#: One row's settings: the table it is in, its workspace, its id and the map it stores.
-Stored = tuple[sqlalchemy.TableClause, typing.Any, typing.Any, typing.Any]
+#: One row's settings: the table it is in, its workspace, its id, its path - ``None`` for a
+#: workspace - and the map it stores.
+Stored = tuple[sqlalchemy.TableClause, typing.Any, typing.Any, str | None, typing.Any]
 
 
 def _stored (connection: sqlalchemy.Connection) -> list[Stored]:
@@ -74,13 +80,15 @@ def _stored (connection: sqlalchemy.Connection) -> list[Stored]:
     """
 
     found: list[Stored] = [
-        (workspace, row.id, row.id, row.settings)
+        (workspace, row.id, row.id, None, row.settings)
         for row in connection.execute(sqlalchemy.select(workspace.c.id, workspace.c.settings))
     ]
     found.extend(
-        (project, row.workspace_id, row.id, row.settings)
+        (project, row.workspace_id, row.id, row.path, row.settings)
         for row in connection.execute(
-            sqlalchemy.select(project.c.id, project.c.workspace_id, project.c.settings)
+            sqlalchemy.select(
+                project.c.id, project.c.workspace_id, project.c.path, project.c.settings
+            )
         )
     )
 
@@ -109,7 +117,7 @@ def upgrade () -> None:
     ):
         held.setdefault(row.workspace_id, {}).setdefault(row.entity_type, set()).add(row.key)
 
-    for table, workspace_id, identity, settings in _stored(connection):
+    for table, workspace_id, identity, _path, settings in _stored(connection):
         if not isinstance(settings, dict) or not isinstance(settings.get(TASKS), list):
             continue
 
@@ -126,8 +134,9 @@ def upgrade () -> None:
 def downgrade () -> None:
     """Merge each row's two lists into one, which is all the revision before can say.
 
-    **A project stating either list merges it with its workspace's list of the other kind**
-    (`SR#5323`), since its one list will replace its workspace's whole. A workspace stating the
+    **A project stating either list merges it with the other kind's list as it inherits it**
+    (`SR#5323`, `SR#5532`) - from the nearest project above it that states that list, or its
+    workspace - since its one list will replace what it inherits whole. A workspace stating the
     task list alone is already the revision before's shape.
     """
 
@@ -135,27 +144,51 @@ def downgrade () -> None:
     stored = _stored(connection)
     above = {
         identity: settings
-        for table, _workspace_id, identity, settings in stored
+        for table, _workspace_id, identity, _path, settings in stored
         if table is workspace and isinstance(settings, dict)
     }
 
-    for table, workspace_id, identity, settings in stored:
+    # By id as a value, since a path's segments are dashed and SQLite stores an id as bare hex.
+    projects = {
+        uuid.UUID(str(identity)): settings
+        for table, _workspace_id, identity, _path, settings in stored
+        if table is project and isinstance(settings, dict)
+    }
+
+    def inherited (workspace_id: typing.Any, path: str | None, kind: str) -> typing.Any:
+        """Return the list of ``kind`` a project at ``path`` inherits: its nearest ancestor's
+        that states one, or its workspace's."""
+
+        for segment in reversed((path or '').strip('/').split('/')[:-1]):
+            held = projects.get(uuid.UUID(segment), {})
+
+            if kind in held:
+                return held[kind]
+
+        return above.get(workspace_id, {}).get(kind)
+
+    for table, workspace_id, identity, path, settings in stored:
         if not isinstance(settings, dict) or (TASKS not in settings and DOCUMENTS not in settings):
             continue
 
         if table is workspace and DOCUMENTS not in settings:
             continue
 
-        inherited = above.get(workspace_id, {}) if table is project else {}
         merged = {key: value for key, value in settings.items() if key != DOCUMENTS}
-        lists = [
-            one
-            for one in (
-                settings[kind] if kind in settings else inherited.get(kind)
-                for kind in (TASKS, DOCUMENTS)
-            )
-            if isinstance(one, list)
-        ]
+        lists = []
+
+        for kind in (TASKS, DOCUMENTS):
+            if kind in settings:
+                one = settings[kind]
+
+            elif table is project:
+                one = inherited(workspace_id, path, kind)
+
+            else:
+                one = None
+
+            if isinstance(one, list):
+                lists.append(one)
 
         if lists:
             merged[TASKS] = sorted({str(key) for one in lists for key in one})

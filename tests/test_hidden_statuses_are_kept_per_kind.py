@@ -346,7 +346,9 @@ def test_the_upgrade_splits_each_list_by_kind_and_going_back_merges_them (
 	reading every workspace's statuses rather than the row's own gives metacortex a task key none
 	of its statuses has. **And a project stating one list** at this revision, which going back
 	merges with its workspace's other, since in the revision before its one list replaces the
-	workspace's whole.
+	workspace's whole. **And a sub-project stating one list** (`SR#5532`, L-3 of the cold review of
+	2026-11-30), which takes the other from the nearest project above it that states it - ``web``,
+	past a ``web/shop`` that does not - before its workspace.
 	"""
 
 	engine = subroutine.db.session.create_engine(migrated_url)
@@ -394,12 +396,19 @@ def test_the_upgrade_splits_each_list_by_kind_and_going_back_merges_them (
 			subroutine.db.seed.seed_workspace(session, workspace)
 			session.flush()
 
-			made = {
+			created = {
 				key: subroutine.domain.projects.create(
 					session, workspace_id=workspace.id, key=key, title=key.title()
-				).id
+				)
 				for key in ("web", "errands", "docs", "garden", "notes", "ops")
 			}
+			created["shop"] = subroutine.domain.projects.create(
+				session, workspace_id=workspace.id, key="shop", title="Shop", parent=created["web"]
+			)
+			created["till"] = subroutine.domain.projects.create(
+				session, workspace_id=workspace.id, key="till", title="Till", parent=created["shop"]
+			)
+			made = {key: one.id for key, one in created.items()}
 			workspace_id = workspace.id
 			zion = subroutine.db.models.identity.Workspace(slug="zion", title="Zion")
 
@@ -449,6 +458,8 @@ def test_the_upgrade_splits_each_list_by_kind_and_going_back_merges_them (
 		# **One list each, stated at this revision**: the other is inherited.
 		write("project", made["notes"], {DOCUMENTS: ["draft"]})
 		write("project", made["ops"], {TASKS: ["blocked"]})
+		write("project", made["shop"], {DOCUMENTS: ["draft"]})
+		write("project", made["till"], {DOCUMENTS: ["draft"]})
 
 		subroutine.db.migrate.downgrade(migrated_url, BEFORE)
 
@@ -462,6 +473,14 @@ def test_the_upgrade_splits_each_list_by_kind_and_going_back_merges_them (
 			)
 		assert read("project", made["docs"]) == {TASKS: ["draft"], "appearance.colour": "teal"}
 		assert read("project", made["garden"]) == {"appearance.colour": "green"}
+		# `web` hides `blocked` from tasks and its workspace `superseded` as well, so each of these
+		# takes `web`'s task list, as it does at this revision, and not its workspace's.
+		assert read("project", made["shop"]) == {TASKS: ["blocked", "draft"]}, (
+			"going back gave web/shop its workspace's task list rather than web's"
+		)
+		assert read("project", made["till"]) == {TASKS: ["blocked", "draft"]}, (
+			"going back did not walk past web/shop, which states no task list, to web"
+		)
 
 		subroutine.db.migrate.upgrade(migrated_url)
 
