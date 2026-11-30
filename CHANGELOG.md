@@ -47,8 +47,8 @@ upgrade involves.
   naming both versions and the tools to use instead. **And from version 17 `pg_dump` writes
   archives version 16's tools cannot read**, so on such a machine every backup could be restored
   only into a newer server, and nothing said so until a restore: `db backup` and `doctor` now say
-  so, and a restore of an archive newer tools wrote names what can restore it rather than tools
-  that cannot read it.
+  so, and a restore of a backup this `pg_restore` cannot read says so in PostgreSQL's words before
+  anything is touched, naming what can restore it where newer tools wrote it.
 - **`db restore --recover` refuses a backup taken from another instance.** Recovering one instance's
   backup into another restored it without a word and gave the second the first's identity, so two
   instances claimed one and an agent's cache keyed on it pointed at the wrong data. It now refuses

@@ -2797,7 +2797,12 @@ def _what_restores (server: int, dumped: int | None) -> str:
 
 
 def check_tools (engine: sqlalchemy.engine.Engine, source: pathlib.Path) -> None:
-	"""Refuse a ``pg_restore`` newer than the server it would restore into (`#5280`, `#5283`).
+	"""Refuse an archive this ``pg_restore`` cannot read (`SR#5528`), and a ``pg_restore`` newer
+	than the server it would restore into (`#5280`, `#5283`).
+
+	**Whether it can read the archive is asked of it**, by listing what the archive holds, which
+	reads only the header and the table of contents and changes nothing - 25 milliseconds on a
+	real one. Refused where that fails, in PostgreSQL's words.
 
 	``pg_restore`` from 17 on opens every restore with ``SET transaction_timeout = 0``, which a 16
 	server does not have. So on a machine whose client tools are newer than its server - Ubuntu
@@ -2819,16 +2824,34 @@ def check_tools (engine: sqlalchemy.engine.Engine, source: pathlib.Path) -> None
 	server = _server_major(engine)
 	dumped = _dumped_by(source)
 
-	# **An archive this pg_restore cannot read** (`#5333`, decided in `#5285`): from 17, ``pg_dump``
-	# writes a format version 16's ``pg_restore`` refuses, *unsupported version (1.16) in file
-	# header*, measured on 2026-11-24 - so the server's own tools, which the refusal below named
-	# alone, could not load a backup newer tools had taken.
-	if tool is not None and dumped is not None and tool < dumped:
+	# **An archive this pg_restore cannot read, as it says itself** (`SR#5528`, Open Question 4 of
+	# the cold review of 2026-11-30, decided in `#5515`). From 17, ``pg_dump`` writes a format
+	# version 16's ``pg_restore`` refuses, *unsupported version (1.16) in file header* (`#5333`) -
+	# but 17 and 18 both write 1.16, so comparing major versions refused a backup 17 reads. Where
+	# the header names a newer ``pg_dump``, its tools are the remedy; where it does not, newer tools
+	# would not help, and the backup itself may be damaged.
+	try:
+		_run(["pg_restore", "--list", str(source)], what="pg_restore")
+
+	except subroutine.errors.BadRequest as failure:
+		said = failure.detail.removeprefix("pg_restore failed: ").rstrip(".")
+
+		if tool is not None and dumped is not None and dumped > tool:
+			cannot = (
+				f"This backup was written by pg_dump {dumped}, and this pg_restore cannot read it"
+			)
+			hint = _what_restores(server, dumped)
+
+		else:
+			cannot = "This pg_restore cannot read the backup"
+			hint = (
+				"Nothing in it says newer tools wrote it, so the backup itself may be damaged. "
+				"Restore another one."
+			)
+
 		raise subroutine.errors.ServiceUnavailable(
-			f"This backup was written by pg_dump {dumped}, and this pg_restore is version {tool}, "
-			f"which cannot read an archive from newer tools. Nothing has been changed.",
-			hint=_what_restores(server, dumped),
-		)
+			f"{cannot}: {said}. Nothing has been changed.", hint=hint
+		) from failure
 
 	if tool is None or tool <= server:
 		return

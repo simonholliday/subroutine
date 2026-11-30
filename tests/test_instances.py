@@ -3805,10 +3805,14 @@ def _server_major (url: str) -> int:
 	return int(number) // 10000
 
 
-def _reporting (version: int | None, ran: list[list[str]]) -> typing.Callable[..., str]:
+def _reporting (
+	version: int | None, ran: list[list[str]], *, listed: bool = False
+) -> typing.Callable[..., str]:
 	"""Stand in for ``_run``: ``pg_restore --version`` says ``version``, and every other tool runs.
 
 	Each command is recorded in ``ran``. ``None`` is a build that prints no version this can read.
+	``listed`` stands in for ``pg_restore --list`` too, as reading any archive, for a check given
+	one that is only a header or no file at all.
 	"""
 
 	real = subroutine.db.backup._run
@@ -3823,6 +3827,9 @@ def _reporting (version: int | None, ran: list[list[str]]) -> typing.Callable[..
 				return "a pg_restore that says nothing about its version\n"
 
 			return f"pg_restore (PostgreSQL) {version}.0\n"
+
+		if listed and command[:2] == ["pg_restore", "--list"]:
+			return ""
 
 		return real(command, what=what, secrets=secrets)
 
@@ -3887,7 +3894,7 @@ def test_a_pg_restore_no_newer_than_its_server_is_not_refused (
 	ran: list[list[str]] = []
 	postgresql = not own_database.startswith("sqlite")
 	told = None if ahead is None or not postgresql else _server_major(own_database) + ahead
-	monkeypatch.setattr(subroutine.db.backup, "_run", _reporting(told, ran))
+	monkeypatch.setattr(subroutine.db.backup, "_run", _reporting(told, ran, listed=True))
 	engine = subroutine.db.session.create_engine(own_database)
 	archive = pathlib.Path(f"any{subroutine.db.backup.POSTGRESQL_ARCHIVE_SUFFIX}")
 
@@ -3897,7 +3904,9 @@ def test_a_pg_restore_no_newer_than_its_server_is_not_refused (
 	finally:
 		engine.dispose()
 
-	assert ran == ([["pg_restore", "--version"]] if postgresql else [])
+	asked = [["pg_restore", "--version"], ["pg_restore", "--list", str(archive)]]
+
+	assert ran == (asked if postgresql else [])
 
 
 # **PostgreSQL alone** (`SR#5332`, L-7 of the cold review of 2026-11-11): its SQLite half
@@ -4025,6 +4034,9 @@ def test_an_archive_says_which_pg_dump_wrote_it (tmp_path: pathlib.Path) -> None
 	assert read(DUMPED_BY_18) == 18
 	assert read(_archive_by(17, tmp_path / "a.dump").read_bytes()) == 17
 	assert read(_archive_by(14, tmp_path / "b.dump", minor=14).read_bytes()) == 14
+	# The first format with the compression as a byte (`SR#5528`, L-6 of the cold review of
+	# 2026-11-30): its boundary held only where this machine's own pg_dump is 16.
+	assert read(_archive_by(16, tmp_path / "c.dump", minor=15).read_bytes()) == 16
 	assert read(b"-- PostgreSQL database dump") is None
 	assert read(DUMPED_BY_18[:100]) is None
 	assert subroutine.db.backup._dumped_by(tmp_path / "missing.dump") is None
@@ -4072,27 +4084,23 @@ def test_a_backup_says_when_only_newer_tools_can_read_it (
 
 # **PostgreSQL alone**, as `SR#5332` set the tests beside these.
 @pytest.mark.parametrize("own_database", ["postgresql"], indirect=True)
-def test_a_restore_names_only_tools_that_can_read_the_backup (
+def test_a_pg_restore_newer_than_its_server_names_tools_that_can_read_the_backup (
 	own_database: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-	"""`SR#5333`: an archive newer tools wrote is refused by older ones, and the remedy fits it.
-
-	With the server's own pg_restore, an archive pg_dump one version newer wrote is refused before
-	anything is touched; with a pg_restore newer than the server, the refusal names a newer server
-	rather than the server's own tools, which cannot read it. An archive by the server's own
-	version still names those.
-	"""
+	"""`SR#5333`: with a pg_restore newer than the server, the refusal names a newer server where
+	newer tools wrote the archive, rather than the server's own tools, which cannot read it. An
+	archive by the server's own version still names those. The listing is stood in, as reading
+	both."""
 
 	server = _server_major(own_database)
 	suffix = subroutine.db.backup.POSTGRESQL_ARCHIVE_SUFFIX
 	newer = _archive_by(server + 1, tmp_path / f"newer{suffix}")
 	own = _archive_by(server, tmp_path / f"own{suffix}")
 	engine = subroutine.db.session.create_engine(own_database)
+	monkeypatch.setattr(subroutine.db.backup, "_run", _reporting(server + 1, [], listed=True))
 
-	def refusal (tool: int, archive: pathlib.Path) -> subroutine.errors.ServiceUnavailable:
-		"""Return what the check says of one archive, with ``pg_restore`` saying ``tool``."""
-
-		monkeypatch.setattr(subroutine.db.backup, "_run", _reporting(tool, []))
+	def refusal (archive: pathlib.Path) -> subroutine.errors.ServiceUnavailable:
+		"""Return what the check says of one archive."""
 
 		with pytest.raises(subroutine.errors.ServiceUnavailable) as refused:
 			subroutine.db.backup.check_tools(engine, archive)
@@ -4100,23 +4108,107 @@ def test_a_restore_names_only_tools_that_can_read_the_backup (
 		return refused.value
 
 	try:
-		unreadable = refusal(server, newer)
-		older = refusal(server + 1, newer)
-		ordinary = refusal(server + 1, own)
+		older = refusal(newer)
+		ordinary = refusal(own)
 
 	finally:
 		engine.dispose()
 
-	assert (
-		f"written by pg_dump {server + 1}, and this pg_restore is version {server}"
-		in unreadable.detail
-	)
-	assert "Nothing has been changed" in unreadable.detail
-	assert f"server of version {server + 1} or newer" in (unreadable.hint or "")
 	assert f"version {server + 1} and the server is version {server}" in older.detail
 	assert f"server of version {server + 1} or newer" in (older.hint or "")
 	assert "postgresql-client" not in (older.hint or ""), "it named tools that cannot read it"
 	assert f"postgresql-client-{server}" in (ordinary.hint or "")
+
+
+# **PostgreSQL alone**, as `SR#5332` set the tests beside these.
+@pytest.mark.parametrize("own_database", ["postgresql"], indirect=True)
+def test_a_restore_is_refused_only_where_pg_restore_cannot_read_the_backup (
+	own_database: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+	"""`SR#5528`, Open Question 4 of the cold review of 2026-11-30: asked of pg_restore itself.
+
+	A real archive passes with the real listing. The same archive in a format no pg_restore reads
+	is refused in PostgreSQL's words, with newer tools as the remedy where its header names a newer
+	pg_dump, and otherwise that the backup may be damaged, which newer tools would not mend; so is
+	one cut short. ``--version`` says the server's own, so only the listing can refuse.
+	"""
+
+	subroutine.db.migrate.upgrade(own_database)
+	_seed_instance(own_database)
+	server = _server_major(own_database)
+	suffix = subroutine.db.backup.POSTGRESQL_ARCHIVE_SUFFIX
+	engine = subroutine.db.session.create_engine(own_database)
+	monkeypatch.setattr(subroutine.db.backup, "_run", _reporting(server, []))
+
+	def refusal (archive: pathlib.Path, dumped: int) -> subroutine.errors.ServiceUnavailable:
+		"""Return what the check says of one archive, its header read as naming ``dumped``."""
+
+		monkeypatch.setattr(subroutine.db.backup, "_dumped_by", lambda _path: dumped)
+
+		with pytest.raises(subroutine.errors.ServiceUnavailable) as refused:
+			subroutine.db.backup.check_tools(engine, archive)
+
+		return refused.value
+
+	try:
+		written = subroutine.db.backup.take(engine, _settings()).path
+		subroutine.db.backup.check_tools(engine, written)
+		held = bytearray(written.read_bytes())
+		held[5:7] = bytes([1, 99])
+		unreadable = tmp_path / f"unreadable{suffix}"
+		unreadable.write_bytes(bytes(held))
+		short = tmp_path / f"short{suffix}"
+		short.write_bytes(written.read_bytes()[:512])
+		damaged = refusal(unreadable, server)
+		newer = refusal(unreadable, server + 1)
+		cut = refusal(short, server)
+
+	finally:
+		engine.dispose()
+
+	assert "unsupported version (1.99) in file header" in damaged.detail, damaged.detail
+	assert damaged.detail.endswith(". Nothing has been changed."), damaged.detail
+	assert "may be damaged" in (damaged.hint or "") and "postgresql-client" not in (
+		damaged.hint or ""
+	), damaged.hint
+	assert newer.detail.startswith(
+		f"This backup was written by pg_dump {server + 1}, and this pg_restore cannot read it: "
+	), newer.detail
+	assert "unsupported version (1.99)" in newer.detail, newer.detail
+	assert newer.hint == subroutine.db.backup._what_restores(server, server + 1), newer.hint
+	assert "Nothing has been changed" in cut.detail and "may be damaged" in (cut.hint or "")
+
+
+# **PostgreSQL alone**, as `SR#5332` set the tests beside these.
+@pytest.mark.parametrize("own_database", ["postgresql"], indirect=True)
+def test_a_pg_restore_older_than_the_pg_dump_is_not_refused_an_archive_it_reads (
+	own_database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	"""`SR#5528`: 17 reads the 1.16 archives 18 writes, and was refused them for its version.
+
+	Faked by what ``--version`` says - one major version below the pg_dump that wrote a real
+	archive, and no newer than the server - with the listing left real.
+	"""
+
+	subroutine.db.migrate.upgrade(own_database)
+	_seed_instance(own_database)
+	engine = subroutine.db.session.create_engine(own_database)
+	ran: list[list[str]] = []
+
+	try:
+		written = subroutine.db.backup.take(engine, _settings()).path
+		here = subroutine.db.backup._dumped_by(written)
+
+		assert here is not None, "the archive this machine wrote says nothing of its pg_dump"
+
+		told = min(here - 1, _server_major(own_database))
+		monkeypatch.setattr(subroutine.db.backup, "_run", _reporting(told, ran))
+		subroutine.db.backup.check_tools(engine, written)
+
+	finally:
+		engine.dispose()
+
+	assert ["pg_restore", "--list", str(written)] in ran, ran
 
 
 # **PostgreSQL alone**, as `SR#5332` set the tests beside these.
