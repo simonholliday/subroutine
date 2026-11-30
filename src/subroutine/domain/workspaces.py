@@ -1284,17 +1284,11 @@ def _refuse_stranding_a_private_project (
 	# counted from the projects stranded told them there were several.
 	one = len(named) == 1
 	sharing = "it" if one else "each"
-	hint = (
-		f"Share {sharing} with somebody else first, or make it public."
-		if len(seen) == len(keys)
-		else (
-			f"Ask {user.username} to share {sharing} with somebody else first, or to make it "
-			"public."
-		)
-	)
+	hint = f"Share {sharing} with somebody else first, or make it public."
 
-	# **Restored before it is shared** (`SR#5313`, Simon's answer of 2026-11-21): a project in the
-	# trash is neither shared nor made public, so the hint says how it comes out first.
+	# **Restored before it is shared** (`SR#5313`, Simon's answer of 2026-11-21, which `#5515`
+	# records): a project in the trash is neither shared nor made public, so the hint says how it
+	# comes out first.
 	if any(row.deleted_at is not None for row in stranded):
 		hint = subroutine.domain.projects.trash_hint(
 			session,
@@ -1302,6 +1296,19 @@ def _refuse_stranding_a_private_project (
 			user,
 			asking=actor is None or actor.user.id != user.id,
 			several=not one,
+			actor=actor,
+		)
+
+	# **One neutral sentence where any is unseen** (`SR#5534`, Open Question 1 of the cold review
+	# of 2026-11-30, decision `#5515`): live or in the trash alike, so the words tell neither apart,
+	# nor say what that person's role allows. Their own account, on a credential that may not read
+	# it, is not asked to ask itself.
+	if len(seen) != len(keys):
+		see = f"let somebody else see {'it' if one else 'them'} first."
+		hint = (
+			see.capitalize()
+			if actor is not None and actor.user.id == user.id
+			else f"Ask {user.username} to {see}"
 		)
 
 	raise subroutine.errors.ValidationError(

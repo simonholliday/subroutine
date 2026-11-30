@@ -1916,17 +1916,26 @@ def trash_hint (
 	*,
 	asking: bool,
 	several: bool = False,
+	actor: subroutine.domain.authentication.Principal | None = None,
 ) -> str:
 	"""Return what to do first where what would be stranded is in the trash - `SR#5313`.
 
-	**Restored before it is shared** (decision `#5285`, Simon's answer of 2026-11-21): an item in
-	the trash changes only by restoring it (decision `#4943`), so sharing it or making it public,
-	which a live one's hint offers, is no step at all. Only ``seer`` sees it, and they restore it
-	only with a role that may delete projects, so the hint says what each case needs. ``asking`` is
-	a caller who is not them.
+	**Restored before it is shared** (decision `#5285`, and Simon's answer of 2026-11-21, which
+	`#5515` records): an item in the trash changes only by restoring it (decision `#4943`), so
+	sharing it or making it public, which a live one's hint offers, is no step at all. Only ``seer``
+	sees it, and they restore it only with a role that may delete projects, so the hint says what
+	each case needs. ``asking`` is a caller who is not them, and who sees it - their agent; one who
+	does not see it is told less, by its caller (`SR#5534`, decision `#5515`).
+
+	**The trash said once for several** (`SR#5534`, L-6 of the cold review of 2026-11-30): the
+	several form put *what is in the trash* into *restore it from the trash*. **And a role given
+	only by who may give one** (NEW-C-1 of its verification): an agent that may not change roles is
+	told to ask somebody who administers the workspace, as decision `#4521` asks a hint to offer
+	only what its caller can do.
 	"""
 
-	what, again, sharing = ("what is in the trash", "it", "each") if several else ("it", "it", "it")
+	restore = "restore what is in the trash" if several else "restore it from the trash"
+	share = "share each project" if several else "share it"
 	name = seer.username
 	may = (
 		subroutine.domain.authorization.refusal(
@@ -1939,24 +1948,34 @@ def trash_hint (
 	)
 
 	if may and asking:
-		return (
-			f"Ask {name} to restore {what} from the trash and share {sharing} with somebody else "
-			"first."
-		)
+		return f"Ask {name} to {restore} and {share} with somebody else first."
 
 	if may:
-		return f"Restore {what} from the trash and share {sharing} with somebody else first."
+		return f"{restore.capitalize()} and {share} with somebody else first."
+
+	gives = actor is None or (
+		subroutine.domain.authorization.refusal(
+			session, actor, subroutine.permissions.USER_ADMIN, workspace_id=workspace_id
+		)
+		is None
+	)
+
+	if asking and gives:
+		return (
+			f"{name}'s role cannot {restore}. Give {name} a role that may delete projects first, "
+			f"then ask them to restore it and {share} with somebody else."
+		)
 
 	if asking:
 		return (
-			f"{name}'s role cannot restore {what} from the trash. Give {name} a role that may "
-			f"delete projects first, then ask them to restore {again} and share {sharing} with "
-			"somebody else."
+			f"{name}'s role cannot {restore}. Ask somebody who administers this workspace to give "
+			f"{name} a role that may delete projects, then ask {name} to restore it and {share} "
+			"with somebody else."
 		)
 
 	return (
-		f"Your role cannot restore {what} from the trash. Ask an administrator for one that may "
-		f"delete projects, then restore {again} and share {sharing} with somebody else."
+		f"Your role cannot {restore}. Ask an administrator for one that may delete projects, then "
+		f"restore it and {share} with somebody else."
 	)
 
 
@@ -2080,8 +2099,15 @@ def unshare (
 		# steward's now, so somebody removing themselves who is not is pointed at the one who is.
 		# **And only what their credential may do** (`SR#5106`): making it public is asked at the
 		# workspace's place, which a credential narrowed to some projects does not reach.
+		# **One neutral sentence to a caller who cannot see it** (`SR#5534`, Open Question 1 of the
+		# cold review of 2026-11-30, decision `#5515`): it holds whether the project is live or in
+		# the trash, so its words do not tell the two apart, nor say what that person's role allows.
 		if key is None:
-			hint = f"Ask {seer} to share it with somebody else first."
+			hint = (
+				"Let somebody else see it first."
+				if actor is not None and actor.user.username == seer
+				else f"Ask {seer} to let somebody else see it first."
+			)
 
 		elif may_publish(session, actor, one):
 			hint = (
@@ -2095,12 +2121,14 @@ def unshare (
 			hint = f"Ask the owner of '{key}' to share it with somebody else first."
 
 		# **Restored before it is shared** (`SR#5313`): a project in the trash takes neither act.
-		if one.deleted_at is not None:
+		# Said only to a caller who sees it, as the neutral sentence above is to one who does not.
+		if one.deleted_at is not None and key is not None:
 			hint = trash_hint(
 				session,
 				one.workspace_id,
 				user if last is None else last,
 				asking=actor is None or actor.user.username != seer,
+				actor=actor,
 			)
 
 		raise subroutine.errors.ValidationError(

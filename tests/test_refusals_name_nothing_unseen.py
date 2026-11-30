@@ -83,12 +83,15 @@ def test_taking_somebody_out_names_no_project_the_caller_cannot_see (
 
 
 def _asking (person: typing.Any, sharing: str) -> str:
-	"""Return the hint that sends the caller to ``person``, sharing ``it`` or ``each``."""
+	"""Return the hint that sends the caller to ``person``, about ``it`` or ``each`` of them.
 
-	return (
-		f"Ask {person.username} to share {sharing} with somebody else first, or to make it "
-		"public."
-	)
+	**One neutral sentence** (`SR#5534`, decision `#5515`): it holds whether what is unseen is live
+	or in the trash, so its words tell neither apart.
+	"""
+
+	pronoun = "it" if sharing == "it" else "them"
+
+	return f"Ask {person.username} to let somebody else see {pronoun} first."
 
 
 def _refused_taking_out (
@@ -188,7 +191,7 @@ def test_unsharing_names_no_project_inside_that_the_caller_cannot_see (
 
 	assert "severance" not in said, said
 	assert said.count("something you cannot see") == 2, said
-	assert refused.value.hint == f"Ask {pat.username} to share it with somebody else first."
+	assert refused.value.hint == f"Ask {pat.username} to let somebody else see it first."
 
 
 def _names_none_of (text: str, *hidden: dict[str, typing.Any]) -> None:
