@@ -1714,8 +1714,9 @@ same. Getting it wrong is invisible in both directions, so you are asked.
 
 **A recovery refuses a backup taken from another instance**, before anything is replaced: this one
 would take that instance's identity, and two instances would claim one. Put such a backup here with
-`--as-clone`. Into a database that holds no instance yet, as on a fresh machine, a recovery goes
-ahead.
+`--as-clone`. Into a database that holds no instance yet, or one that `init` has just made and
+nothing has used since, as on a fresh machine, a recovery goes ahead. Into any other, the refusal
+says how to set that database aside first.
 
 **Stop the service before you restore.** A running one keeps its file handles on the database
 that was just replaced: it goes on writing to something with no name any more, its reads are

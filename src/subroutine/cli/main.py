@@ -2524,6 +2524,8 @@ def database_restore (
 	# is still intact,
 	# and being asked to confirm a destructive act that is then refused teaches an operator to
 	# stop reading the question.
+	replacing = False
+
 	try:
 		subroutine.db.backup.check_finished(path)
 
@@ -2536,7 +2538,7 @@ def database_restore (
 			subroutine.db.backup.check_nothing_set_aside(engine)
 
 			if recover:
-				subroutine.db.backup.check_same_instance(engine, path)
+				replacing = subroutine.db.backup.check_same_instance(engine, path)
 
 		head = subroutine.db.backup.check_restorable(path)
 
@@ -2571,6 +2573,15 @@ def database_restore (
 
 	if as_clone:
 		_say("This is now a separate instance: new identity, and the stored context cleared.")
+
+	# **Over an instance `init` had just made** (`SR#5518`, decision `#5515`): its identity is gone,
+	# so a context stored against it names a workspace and project nothing holds now.
+	if replacing:
+		subroutine.db.backup.forget_the_stored_context()
+		_say(
+			"It takes the backup's identity in place of the one init made here, and the stored "
+			"context is cleared."
+		)
 
 	if upgrading:
 		# Restored, and the upgrade of what was restored refused (`SR#5155`): said, not crashed.
@@ -4257,7 +4268,7 @@ def _report_the_newest_release () -> None:
 
 
 def _nothing_to_save (settings: subroutine.config.Settings) -> bool:
-	"""Report whether a restore has nothing to keep a copy of: no SQLite file, or one with no tables.
+	"""Report whether a restore has nothing to keep a copy of: no database, or one with no tables.
 
 	**An empty file too** (`#4403`, R2-M3 of the cold review of 2026-10-04): one left by a command
 	that connected to a lost database was copied, refused as damaged, and the restore asked
@@ -4270,8 +4281,10 @@ def _nothing_to_save (settings: subroutine.config.Settings) -> bool:
 
 	path = settings.sqlite_path
 
+	# **A server's empty database too** (`SR#5518`, NEW-B-1 of the verification of the cold review
+	# of 2026-11-30): one dropped and created again to take a recovery was called damaged.
 	if path is None:
-		return False
+		return subroutine.db.backup.holds_no_tables(settings.database_url)
 
 	try:
 		with contextlib.closing(

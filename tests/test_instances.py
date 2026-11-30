@@ -40,11 +40,13 @@ import subroutine.db.backup
 import subroutine.db.base
 import subroutine.db.migrate
 import subroutine.db.models.system
+import subroutine.db.models.vocabulary
 import subroutine.db.session
 import subroutine.diagnosis
 import subroutine.domain.authentication
 import subroutine.domain.authorization
 import subroutine.domain.backups
+import subroutine.domain.bootstrap
 import subroutine.domain.users
 import subroutine.domain.workspaces
 import subroutine.errors
@@ -1385,6 +1387,148 @@ def test_a_recovery_refuses_another_instance_s_backup_and_takes_one_into_nothing
 
 	finally:
 		engine.dispose()
+
+
+def _initialised (url: str) -> None:
+	"""Set this database up as ``init`` does, and write nothing more."""
+
+	engine = subroutine.db.session.create_engine(url)
+
+	try:
+		factory = subroutine.db.session.create_session_factory(engine)
+
+		with subroutine.db.session.session_scope(factory) as session:
+			subroutine.domain.bootstrap.initialise(
+				session, username="laurence", instance_name="MetaCortex"
+			)
+
+	finally:
+		engine.dispose()
+
+
+def test_only_what_init_writes_counts_as_untouched (own_database: str) -> None:
+	"""`SR#5518`, decision `#5515`: an instance ``init`` has just made, and nobody has used, takes a
+	recovery, since the hosting guide's fresh machine has run ``init``.
+
+	**Anything used since is seen**: a row in a table ``init`` does not write - here a tag, as a
+	token, a calendar feed or a saved view would be, none of which leaves an event - and an event
+	naming somebody as its actor. A test of tasks, documents and events alone missed the first.
+	"""
+
+	subroutine.db.migrate.upgrade(own_database)
+	_initialised(own_database)
+	engine = subroutine.db.session.create_engine(own_database)
+
+	try:
+		assert subroutine.db.backup.untouched_since_init(engine)
+
+		with engine.begin() as connection:
+			workspace = connection.exec_driver_sql("SELECT id FROM workspace").scalar()
+			account = connection.exec_driver_sql('SELECT id FROM "user"').scalar()
+
+		factory = subroutine.db.session.create_session_factory(engine)
+
+		with subroutine.db.session.session_scope(factory) as session:
+			session.add(
+				subroutine.db.models.vocabulary.Tag(
+					workspace_id=uuid.UUID(str(workspace)), name="kept", name_normalized="kept"
+				)
+			)
+
+		assert not subroutine.db.backup.untouched_since_init(engine), "a tag was overlooked"
+
+		with engine.begin() as connection:
+			connection.exec_driver_sql("DELETE FROM tag")
+
+		assert subroutine.db.backup.untouched_since_init(engine)
+
+		with engine.begin() as connection:
+			connection.execute(
+				sqlalchemy.text("UPDATE event SET actor_user_id = :account"), {"account": account}
+			)
+
+		assert not subroutine.db.backup.untouched_since_init(engine), "an actor was overlooked"
+
+	finally:
+		engine.dispose()
+
+
+def test_a_recovery_over_an_instance_init_has_just_made_goes_ahead (
+	run: typing.Callable[..., typer.testing.Result], home: pathlib.Path
+) -> None:
+	"""`SR#5518`, M-2 of the cold review of 2026-11-30: install, ``init``, then restore - the
+	commonest recovery - was refused, and offered only ``--as-clone``, which gives up the identity.
+
+	It goes ahead now, takes the backup's identity, and clears the context stored against the one
+	``init`` made, which names a workspace nothing holds any more.
+	"""
+
+	run("--profile", "scratch", "init", "--workspace", "Scratch")
+	run("--profile", "scratch", "add", "Collect the package from reception")
+	run("--profile", "scratch", "db", "backup")
+	(taken,) = [
+		found
+		for root in subroutine.config.profile_directories("scratch")
+		for found in sorted(root.rglob("subroutine-scratch-*.db"))
+	]
+	theirs = subroutine.db.backup.instance_in(taken)
+
+	run("init", "--workspace", "Real")
+	run("use", "real")
+	context = subroutine.config.state_home() / "context.toml"
+
+	assert context.exists()
+
+	restored = run("db", "restore", str(taken), "--recover", "--yes")
+	said = " ".join(restored.output.split())
+
+	assert theirs is not None
+	assert subroutine.clients.local.instance_id(_settings()) == theirs[0], said
+	assert "in place of the one init made here" in said, said
+	assert not context.exists(), "the context still names what init made"
+	assert "Collect the package from reception" in run("list").output
+
+
+def test_a_recovery_into_an_instance_used_since_init_names_the_way_through (
+	run: typing.Callable[..., typer.testing.Result], home: pathlib.Path
+) -> None:
+	"""`SR#5518`: a token issued is use, though no event records it, so the recovery is refused -
+	and the refusal names setting this database aside, beside ``--as-clone``."""
+
+	run("--profile", "scratch", "init", "--workspace", "Scratch")
+	run("--profile", "scratch", "db", "backup")
+	(taken,) = [
+		found
+		for root in subroutine.config.profile_directories("scratch")
+		for found in sorted(root.rglob("subroutine-scratch-*.db"))
+	]
+
+	run("init", "--workspace", "Real")
+	run("token", "create", "--title", "Laurence's laptop")
+	ours = subroutine.clients.local.instance_id(_settings())
+	refused = run("db", "restore", str(taken), "--recover", "--yes", expect=1)
+	said = " ".join(refused.output.split())
+
+	assert "If this instance is new and that backup is the one coming back, move" in said, said
+	assert "aside and run" in said and "--recover' again" in said, said
+	assert "--as-clone" in said, said
+	assert subroutine.clients.local.instance_id(_settings()) == ours
+
+
+def test_a_database_holding_no_table_has_nothing_to_save (own_database: str) -> None:
+	"""`SR#5518`, NEW-B-1 of the verification of the cold review of 2026-11-30: on PostgreSQL a
+	database dropped and created again to take a recovery - the way through its refusal names - was
+	copied before the restore, called already damaged, and the restore asked whether to go on. An
+	empty SQLite file has had nothing to save since `#4403`, and a server's empty database now has
+	nothing either."""
+
+	settings = subroutine.config.Settings(dev_mode=True, database_url=own_database)
+
+	assert subroutine.cli.main._nothing_to_save(settings)
+
+	subroutine.db.migrate.upgrade(own_database)
+
+	assert not subroutine.cli.main._nothing_to_save(settings)
 
 
 def test_a_recovery_into_a_database_that_cannot_be_read_goes_ahead (tmp_path: pathlib.Path) -> None:

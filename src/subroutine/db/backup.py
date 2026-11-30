@@ -841,7 +841,7 @@ def check_engine (engine: sqlalchemy.engine.Engine, source: pathlib.Path) -> Non
 Named = tuple[uuid.UUID, str]
 
 
-def check_same_instance (engine: sqlalchemy.engine.Engine, source: pathlib.Path) -> None:
+def check_same_instance (engine: sqlalchemy.engine.Engine, source: pathlib.Path) -> bool:
 	"""Refuse recovering another instance's backup here, before anything is replaced - `SR#5308`.
 
 	**A recovery keeps the identity of what it restores** (docs/design.md section 12.6a), so
@@ -853,19 +853,35 @@ def check_same_instance (engine: sqlalchemy.engine.Engine, source: pathlib.Path)
 	takes it** - absent, empty, or one that cannot be read at all - since that is recovering onto
 	a fresh machine; accepted there, an unreadable database that was another instance's can still
 	come to share its identity.
+
+	**And so does one that ``init`` has just made and nobody has used** (`SR#5518`, decision
+	`#5515`): the hosting guide's fresh machine has run ``init``, so install-then-restore, the
+	commonest recovery, was refused. Anything used since is refused as before, naming the way
+	through. ``True`` where the recovery will replace an identity, so the caller can forget the
+	context stored against it.
 	"""
 
 	here = _instance_held(engine)
 
 	if here is None:
-		return
+		return False
 
 	came = instance_in(source)
 
 	if came is None or came[0] == here[0]:
-		return
+		return False
+
+	if untouched_since_init(engine):
+		return True
 
 	clone = subroutine.db.migrate.command("db", "restore", shlex.quote(str(source)), "--as-clone")
+	again = subroutine.db.migrate.command("db", "restore", shlex.quote(str(source)), "--recover")
+	held = engine.url.database or ""
+	through = (
+		f"move {shlex.quote(held)} aside"
+		if _is_sqlite(engine)
+		else f"empty the database {held} - drop it and create it again, as its owner -"
+	)
 
 	# **By id always, and by name only where the names differ** (Simon, 2026-11-17): an instance is
 	# named after its machine unless somebody renames it, so two on one machine share a name and
@@ -884,9 +900,96 @@ def check_same_instance (engine: sqlalchemy.engine.Engine, source: pathlib.Path)
 
 	raise subroutine.errors.ValidationError(
 		detail,
-		hint=f"Nothing has been changed. Pass --as-clone to put it here as a copy with an "
-		f"identity of its own: '{clone}'.",
+		hint=f"Nothing has been changed. If this instance is new and that backup is the one coming "
+		f"back, {through} and run '{again}' again. To put it here as a copy with an identity of "
+		f"its own instead: '{clone}'.",
 	)
+
+
+#: **Every table ``init`` writes a row to** (`SR#5518`, decision `#5515`), measured on a fresh
+#: instance: a database holding rows anywhere else has been used, and a table ``init`` comes to
+#: write that is not named here makes a recovery refuse rather than overwrite.
+WRITTEN_BY_INIT = frozenset({
+	"alembic_version",
+	"event",
+	"instance",
+	"item_type",
+	"link_type",
+	"project",
+	"project_member",
+	"role",
+	"status",
+	"user",
+	"workspace",
+	"workspace_member",
+})
+
+#: The tables ``init`` writes exactly one row to: its account, workspace and Inbox.
+ONE_ROW_AFTER_INIT = ("user", "workspace", "workspace_member", "project", "project_member")
+
+
+def untouched_since_init (engine: sqlalchemy.engine.Engine) -> bool:
+	"""Say whether this database holds only what ``init`` writes - `SR#5518`, decision `#5515`.
+
+	Rows only in :data:`WRITTEN_BY_INIT`; one account, workspace, membership, project and project
+	membership; and no event that names anybody as its actor, since ``init``'s own name none. **A
+	token issued, a calendar feed made, a view saved or a task added each leave a row this sees**,
+	where a test of tasks, documents and events alone would have overwritten them. Anything that
+	cannot be asked answers ``False``, so a recovery refuses rather than overwrites.
+	"""
+
+	try:
+		with engine.connect() as connection:
+			tables = sqlalchemy.inspect(connection).get_table_names()
+
+			for table in tables:
+				counted = connection.exec_driver_sql(f'SELECT count(*) FROM "{table}"').scalar()
+
+				if table not in WRITTEN_BY_INIT and counted:
+					return False
+
+				if table in ONE_ROW_AFTER_INIT and counted != 1:
+					return False
+
+			if not set(ONE_ROW_AFTER_INIT) <= set(tables):
+				return False
+
+			acted = connection.exec_driver_sql(
+				"SELECT count(*) FROM event "
+				"WHERE actor_user_id IS NOT NULL OR actor_token_id IS NOT NULL"
+			).scalar()
+
+	except sqlalchemy.exc.SQLAlchemyError:
+		return False
+
+	return not acted
+
+
+def holds_no_tables (url: str) -> bool:
+	"""Say whether the database at ``url`` holds no table at all - `SR#5518`, NEW-B-1.
+
+	An empty PostgreSQL database, made to take a recovery, was copied before the restore, refused
+	as already damaged, and the restore asked whether to go on, as an empty SQLite file was before
+	`#4403`. ``False`` where it cannot be reached, so a safety copy is still attempted.
+	"""
+
+	engine = subroutine.db.session.create_engine(url)
+
+	try:
+		with engine.connect() as connection:
+			return not sqlalchemy.inspect(connection).get_table_names()
+
+	except sqlalchemy.exc.SQLAlchemyError:
+		return False
+
+	finally:
+		engine.dispose()
+
+
+def forget_the_stored_context () -> None:
+	"""Remove ``context.toml``, which names a workspace and project of the identity just replaced."""
+
+	(subroutine.config.state_home() / "context.toml").unlink(missing_ok=True)
 
 
 def instance_in (path: pathlib.Path) -> Named | None:
@@ -2906,5 +3009,4 @@ def _reidentify (database_url: str) -> None:
 	finally:
 		engine.dispose()
 
-	context = subroutine.config.state_home() / "context.toml"
-	context.unlink(missing_ok=True)
+	forget_the_stored_context()
