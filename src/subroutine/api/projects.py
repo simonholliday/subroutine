@@ -629,7 +629,9 @@ def unremove (
 	"""
 
 	workspace = subroutine.domain.selection.workspace(session, actor, requested=workspace_id)
-	project = resolve(session, actor, workspace, id_or_key, include_deleted=True)
+	project = subroutine.domain.selection.project_to_restore(
+		session, actor, workspace, id_or_key, field="id_or_key"
+	)
 
 	with subroutine.api.concurrency.reporting(lambda: _rendered(session, project)):
 		back = subroutine.domain.projects.restore(
@@ -672,7 +674,6 @@ def resolve (
 	workspace: subroutine.db.models.identity.Workspace,
 	id_or_key: str,
 	*,
-	include_deleted: bool = False,
 	nameable: bool = False,
 ) -> subroutine.db.models.project.Project:
 	"""Find one project by id, address or name, or report that there is no such thing.
@@ -686,9 +687,9 @@ def resolve (
 	Through the scoping helper, so a private project the caller is not a member of is
 	reported as absent rather than forbidden — saying "forbidden" would confirm it exists.
 
-	``include_deleted`` is off by default and set by :func:`unremove` alone. A project in the
-	trash is absent from every other answer here, which is what its deletion means; restoring
-	one is the single request that has to be able to name it.
+	A project in the trash is absent from every answer here, which is what its deletion means;
+	restoring one is the single request that has to name it, and :func:`unremove` asks
+	``selection.project_to_restore`` instead (`SR#5538`).
 	"""
 
 	# **``nameable`` for a route that changes the project** (`#4020`, L-2 (1) of the cold review of
@@ -701,7 +702,6 @@ def resolve (
 		workspace,
 		id_or_key,
 		field="id_or_key",
-		include_deleted=include_deleted,
 		nameable=nameable,
 	)
 

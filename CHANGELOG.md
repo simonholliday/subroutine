@@ -107,6 +107,11 @@ upgrade involves.
   refused. And `list --to-act-on` counts only the deferred work `--deferred` would add, and its
   hint names the command as you typed it.
 
+- **Restoring a project by its address restores the one in the trash.** Where a live project had
+  since taken that address, a restore could answer with the live one and restore nothing,
+  depending on which of the two the database found first. It now says the address is another
+  project's key, and two in the trash at one address are refused, naming each by its id.
+
 - **A credential that may only read tasks cannot tell a workspace's members by naming them.**
   Naming a member as a task's assignee, by its field, in a captured line or in a change, was
   refused for want of `task:write`, and naming anybody else said there was nobody called that

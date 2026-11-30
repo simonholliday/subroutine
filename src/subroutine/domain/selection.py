@@ -1309,6 +1309,59 @@ def _named_twice (
 	)
 
 
+def project_to_restore (
+	session: sqlalchemy.orm.Session,
+	actor: subroutine.domain.authentication.Principal,
+	workspace: subroutine.db.models.identity.Workspace,
+	wanted: str,
+	*,
+	field: str,
+) -> subroutine.db.models.project.Project:
+	"""Find the project a restore names: one in the trash at that address, before a live one.
+
+	**A restore means a row in the trash** (`SR#5538`, NEW-C-2 of the verification of the cold
+	review of 2026-11-30). Resolving across the trash and the live rows at once took the first of
+	two holding one address, from an unordered query, so a live project renamed to the address
+	could be answered with 200, restoring nothing, on either backend. One in the trash there is
+	the answer, and the live key then refuses its restore by name; two are refused by their ids, as
+	:func:`project_to_share` refuses them (`SR#5519`). **None falls back to the ordinary lookup**,
+	so restoring a project that is not in the trash is no error, as ``projects.restore`` promises.
+	"""
+
+	model = subroutine.db.models.project.Project
+
+	# An id names one project wherever it is, so only an address or a name is looked for here.
+	try:
+		identifier: uuid.UUID | None = uuid.UUID(wanted.strip())
+
+	except ValueError:
+		identifier = None
+
+	if identifier is None:
+		trashed = list(
+			session.scalars(
+				subroutine.domain.scoping.readable_projects(
+					session,
+					actor,
+					workspace_ids=[workspace.id],
+					include_deleted=True,
+					include_archived=True,
+				).where(model.deleted_at.is_not(None))
+			)
+		)
+		addresses = subroutine.domain.projects.paths_for(session, [row.id for row in trashed])
+		asked = subroutine.domain.projects.normalize_path(wanted)
+		exactly = [row for row in trashed if addresses.get(row.id, row.key) == asked]
+
+		if len(exactly) > 1:
+			raise _named_by_id(session, workspace, wanted, exactly, field=field, actor=actor)
+
+		if exactly:
+			return exactly[0]
+
+	return addressed(session, actor, workspace, wanted, field=field, include_deleted=True)
+
+
 def _named_by_id (
 	session: sqlalchemy.orm.Session,
 	workspace: subroutine.db.models.identity.Workspace,
