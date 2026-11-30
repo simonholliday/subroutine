@@ -25,10 +25,12 @@ import subroutine.domain.authorization
 import subroutine.domain.comments
 import subroutine.domain.projects
 import subroutine.domain.saved
+import subroutine.domain.stewardship
 import subroutine.domain.tasks
 import subroutine.domain.users
 import subroutine.domain.workspaces
 import subroutine.errors
+import subroutine.permissions
 
 projects = subroutine.domain.projects
 
@@ -214,3 +216,60 @@ def test_a_member_whose_role_administers_nothing_is_still_told_who_may (
 	assert refused.value.hint == (
 		f"Ask {here.keanu.username}, or somebody who administers this workspace."
 	), refused.value.hint
+
+
+def test_an_account_outside_the_workspace_never_reaches_a_shared_view (
+	session: sqlalchemy.orm.Session,
+) -> None:
+	"""`SR#5539`, an L-6 survivor of the cold review of 2026-11-30: joe, in no workspace here, asks
+	for carrieanne's shared view by its name and is refused reading the workspace, so its owner is
+	named to nobody outside it.
+
+	**Saved views were the one way in** the verification traced: unsharing one asks ``task:write``
+	of the reader's own account, which an outsider's credential holds. Every door finds the view
+	through :func:`subroutine.domain.saved.by_key` or the listing, which ask ``task:read`` of the
+	workspace first.
+	"""
+
+	here = Metacortex(session)
+	joe = subroutine.domain.users.create(session, username=f"joe-{uuid.uuid4().hex[:6]}")
+	session.flush()
+	outsider = here.presenting(joe, narrowed=False)
+
+	with pytest.raises(subroutine.domain.authorization.OutOfReach) as refused:
+		subroutine.domain.saved.by_key(
+			session, outsider, workspace_id=here.workspace.id, key=here.view.key
+		)
+
+	assert refused.value.failure is Failure.OUT_OF_REACH, refused.value.detail
+	assert here.carrieanne.username not in f"{refused.value.detail} {refused.value.hint}"
+
+	with pytest.raises(subroutine.domain.authorization.OutOfReach):
+		subroutine.domain.saved.readable(session, outsider, workspace_id=here.workspace.id)
+
+
+def test_the_credential_s_refusal_leaves_the_owner_s_sentence_to_an_outsider (
+	session: sqlalchemy.orm.Session,
+) -> None:
+	"""`SR#5539`: the branch for somebody not in the workspace at all, which no door reaches, held
+	directly - their role is what the sentence is about, so nothing of the credential's is raised.
+	"""
+
+	here = Metacortex(session)
+	joe = subroutine.domain.users.create(session, username=f"joe-{uuid.uuid4().hex[:6]}")
+	session.flush()
+	stewardship = subroutine.domain.stewardship
+
+	for actor in (Principal(user=joe), here.presenting(joe, narrowed=False)):
+		assert (
+			subroutine.domain.authorization.refusal(
+				session,
+				actor,
+				subroutine.permissions.WORKSPACE_ADMIN,
+				workspace_id=here.workspace.id,
+			)
+			is Failure.OUT_OF_REACH
+		)
+
+		# Nothing of the credential's is raised, so the owner's sentence is what would follow.
+		stewardship._refuse_as_the_credential(session, actor, workspace_id=here.workspace.id)

@@ -292,6 +292,10 @@ def create (
 		# The same question, and this path asked nothing at all: an id naming nobody reached
 		# the foreign key and left as an unhandled `IntegrityError`, which is a 500 for a
 		# field a caller sent, and a real account outside the workspace was accepted.
+		#
+		# ``reader`` is held here by the field's type (`SR#5539`, an L-6 survivor of the cold review
+		# of 2026-11-30): ``owner_id`` is an id at every door, whose miss lists nobody, and ``reader``
+		# is read only for ``me``, which an id never is - so no mutation of it can fail a test.
 		named = subroutine.domain.users.member(
 			session, project.workspace_id, str(owner_id), field="owner_id", reader=actor
 		)
@@ -573,6 +577,10 @@ def update (
 		# could be handed to an account that is not in this workspace and cannot see it, and
 		# the request was answered 201. `users.member` is the same question `assignee_for`
 		# already asked properly about a task.
+		#
+		# ``reader`` is held here by the field's type (`SR#5539`, an L-6 survivor of the cold review
+		# of 2026-11-30): ``owner_id`` is an id at every door, whose miss lists nobody, and ``reader``
+		# is read only for ``me``, which an id never is - so no mutation of it can fail a test.
 		named = subroutine.domain.users.member(
 			session, document.workspace_id, str(owner_id), field="owner_id", reader=actor
 		)

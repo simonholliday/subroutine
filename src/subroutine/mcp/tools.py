@@ -1725,6 +1725,8 @@ def _tools (
 	]
 
 
+# It reaches renaming a workspace and moving a project, wherever the credential may (`#4520`,
+# kept in `#5097`): what was talked into the call can be put back by the same means.
 def _called_directly (
 	client: subroutine.clients.base.Client, arguments: dict[str, typing.Any]
 ) -> str:

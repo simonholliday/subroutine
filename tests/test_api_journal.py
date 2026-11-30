@@ -24,6 +24,7 @@ import subroutine.cli.personal
 import subroutine.db.models.activity
 import subroutine.db.models.identity
 import subroutine.db.models.work
+import subroutine.domain.authentication
 import subroutine.domain.events
 import subroutine.domain.journal
 import subroutine.domain.retention
@@ -1372,3 +1373,29 @@ def test_a_fact_is_named_once_however_many_columns_it_moved () -> None:
 	# Alone, each still says what moved.
 	assert subroutine.views.fields_in_words({"assigned_by_id"}) == ["assigned by"]
 	assert subroutine.views.fields_in_words({"completed_at"}) == ["completed"]
+
+
+def test_what_a_reader_has_seen_narrows_what_a_page_may_name (
+	session: sqlalchemy.orm.Session,
+) -> None:
+	"""`SR#5539`, an L-6 survivor of the cold review of 2026-11-30: given what the reader has seen,
+	only those ids are kept, of a project and of a task; every other lookup is kept whole.
+
+	**The second line of defence**: the rendering draws a field the reader cannot see as unseen
+	whatever this keeps, so keeping every id passed the journal's tests. Held here directly.
+	"""
+
+	shown, hidden, task, account = (uuid.uuid4() for _one in range(4))
+	journal = subroutine.domain.journal
+	needed = {journal.PROJECT: {shown, hidden}, journal.TASK: {task}, journal.USER: {account}}
+	nobody = subroutine.db.models.identity.User(username="nobody-reads-this")
+
+	kept = journal.readable_only(
+		session,
+		needed,
+		principal=subroutine.domain.authentication.Principal(user=nobody),
+		workspace_ids=[],
+		seen={journal.PROJECT: {shown}},
+	)
+
+	assert kept == {journal.PROJECT: {shown}, journal.TASK: set(), journal.USER: {account}}, kept
