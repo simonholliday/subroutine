@@ -107,6 +107,12 @@ upgrade involves.
   refused. And `list --to-act-on` counts only the deferred work `--deferred` would add, and its
   hint names the command as you typed it.
 
+- **The connecting guide's first command for an agent asks for the plugin's own series.**
+  `uvx subroutine init` fetched the newest release, so once a newer minor was out it made an
+  instance the plugin's program may not read, and every tool call was refused. It names the
+  plugin's series now, quoted because zsh reads `~` and `=` itself, and each release moves it with
+  the plugin; the agent tools quote the command they print the same way.
+
 - **A search says where it matched each row when its line also names a field.** The search a count
   line tells you to run, `subroutine search water status_category:done,cancelled`, said each
   finished row matched `elsewhere` - somewhere you could not see - when its title held the word, in

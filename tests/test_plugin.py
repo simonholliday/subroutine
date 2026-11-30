@@ -591,6 +591,37 @@ def test_the_bootstrap_is_pinned_to_the_series_that_was_released () -> None:
 			)
 
 
+#: The pages a reader is sent to, which ``scripts/release.py`` reads for a pinned ``uvx`` line.
+PUBLISHED_PAGES = (
+	ROOT / "README.md", ROOT / "CONTRIBUTING.md", *sorted((ROOT / "docs").glob("**/*.md"))
+)
+
+
+def test_every_published_uvx_line_is_pinned_to_the_series_that_was_released () -> None:
+	"""`SR#5527`, L-5 of the cold review of 2026-11-30: the connecting guide's first command for an
+	agent was ``uvx subroutine init``, unpinned.
+
+	Once a newer minor is out that makes an instance at a schema the plugin's own program may not
+	read, and every tool call is refused. Each line running the package through ``uvx`` carries the
+	bootstrap's pin, quoted as zsh needs it, and ``release.py`` moves them together.
+	"""
+
+	published = json.loads(RELEASES.read_text(encoding="utf-8"))["releases"][0]["version"]
+	major, minor, *_ = published.split(".")
+	wanted = f"uvx 'subroutine~={major}.{minor}.0'"
+	running = [
+		(page.relative_to(ROOT), line)
+		for page in PUBLISHED_PAGES
+		for line in page.read_text(encoding="utf-8").splitlines()
+		if re.search(r"\buvx +'?subroutine", line)
+	]
+
+	assert running, "no published page runs the package through uvx, so this proves nothing"
+
+	for page, line in running:
+		assert wanted in line, f"{page} runs '{line}', and the newest release is {published}"
+
+
 def test_the_token_travels_in_the_environment_and_is_held_as_a_secret () -> None:
 	"""**The only arrangement §7.4 permits**, and the reason the token is declared at all.
 

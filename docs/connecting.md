@@ -315,7 +315,7 @@ names them both.
 **Your work is on this machine and you want your coding agent to plan, file and close it.**
 
 ```console
-$ uvx subroutine init
+$ uvx 'subroutine~=0.10.0' init
 $ claude plugin marketplace add simonholliday/subroutine
 $ claude plugin install subroutine@subroutine
 ```

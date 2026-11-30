@@ -72,6 +72,23 @@ BOOTSTRAPS = tuple(
 	)
 )
 
+#: How a published page runs the package through ``uvx``: pinned as a bootstrap is, and quoted,
+#: because zsh reads ``~`` and ``=`` itself.
+PAGE_PIN = re.compile(r"uvx '(subroutine~=[0-9]+\.[0-9]+\.0)'")
+
+#: The published pages that run the package through ``uvx``, and so carry a pin the release
+#: moves - `SR#5527`, L-5 of the cold review of 2026-11-30. Found by *reading*, as
+#: :data:`BOOTSTRAPS` is, among the pages a reader is sent to: the README, the contributors'
+#: guide and ``docs/``. An ``init`` there at another series than the plugin's own makes an
+#: instance its program may not read, so the page moves with the plugin.
+PAGES = tuple(
+	sorted(
+		path
+		for path in (ROOT / "README.md", ROOT / "CONTRIBUTING.md", *(ROOT / "docs").glob("**/*.md"))
+		if path.is_file() and PAGE_PIN.search(path.read_text(encoding="utf-8"))
+	)
+)
+
 #: The header a plugin uses to tell an instance which cached copy of itself is talking.
 #:
 #: `#839`. A plugin is a cache key, so what goes stale is the copy on somebody's machine — and a
@@ -172,6 +189,11 @@ def main (argv: list[str] | None = None) -> int:
 			if _pins_in(bootstrap) - {pinned}
 		]
 		changing += [
+			f"  {page.relative_to(ROOT)}: uvx is pointed at '{pinned}'"
+			for page in PAGES
+			if set(PAGE_PIN.findall(page.read_text(encoding="utf-8"))) - {pinned}
+		]
+		changing += [
 			f"  {manifest.parent.name}: {PLUGIN_HEADER} becomes {version}"
 			for manifest in ANNOUNCERS
 			if _announced_in(manifest) - {version}
@@ -185,7 +207,7 @@ def main (argv: list[str] | None = None) -> int:
 			print(line)
 
 		unchanged = (
-			1 + len(PLUGINS) + len(BOOTSTRAPS) + len(ANNOUNCERS) + 1
+			1 + len(PLUGINS) + len(BOOTSTRAPS) + len(PAGES) + len(ANNOUNCERS) + 1
 		) - len(changing)
 
 		already = "already says" if unchanged == 1 else "already say"
@@ -214,7 +236,7 @@ def main (argv: list[str] | None = None) -> int:
 	_git(
 		"add", str(CHANGELOG), str(RELEASES),
 		*(str(path) for path in PLUGINS), *(str(path) for path in BOOTSTRAPS),
-		*(str(path) for path in ANNOUNCERS),
+		*(str(path) for path in PAGES), *(str(path) for path in ANNOUNCERS),
 	)
 	_git("commit", "-m", f"Release {version}", "-m", f"See CHANGELOG.md for what {version} contains.")
 
@@ -626,7 +648,7 @@ PIN = "subroutine~={major}.{minor}.0"
 
 
 def _write_uvx_pin (version: str) -> None:
-	"""Point every ``uvx`` bootstrap at the series being released.
+	"""Point every ``uvx`` bootstrap, and every page that runs one, at the series being released.
 
 	**This exists because ``uvx`` floats and a local instance cannot afford that** (`#585`).
 	``uvx subroutine`` resolves to whatever is newest whenever the cache next looks, so an
@@ -658,6 +680,15 @@ def _write_uvx_pin (version: str) -> None:
 		# package, and rewriting its file to change nothing is what `#749` was.
 		for pin in _pins_in(path) - {wanted}:
 			_replace_json_value(path, pin, wanted)
+
+	# **And every published page that runs it** (`SR#5527`): the command a reader is told to start
+	# with, at the plugin's own series, its quotes kept. Left alone where it already says so.
+	for page in PAGES:
+		text = page.read_text(encoding="utf-8")
+		written = PAGE_PIN.sub(f"uvx '{wanted}'", text)
+
+		if written != text:
+			page.write_text(written, encoding="utf-8")
 
 
 def _write_plugin_header (version: str) -> None:

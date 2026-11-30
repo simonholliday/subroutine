@@ -8636,7 +8636,7 @@ def test_a_machine_reached_only_through_uvx_is_told_a_command_it_can_actually_ru
 	series = ".".join(subroutine.__version__.split(".")[:2])
 
 	assert "uvx" in said, f"the remedy names a command this machine does not have: {said}"
-	assert f"subroutine~={series}.0 init" in said, (
+	assert f"'subroutine~={series}.0' init" in said, (
 		f"the remedy is unpinned, so it can create an instance ahead of this program: {said}"
 	)
 
@@ -8796,7 +8796,8 @@ def test_under_uvx_with_no_terminal_program_the_remedy_is_the_pinned_uvx_one (
 
 	said = subroutine.mcp.relay._how_to_make_one()
 
-	assert f"Run 'uvx {subroutine.mcp.relay._pinned()} init'" in said, said
+	# Quoted as a terminal takes it (`SR#5527`): zsh reads `~` and `=` itself.
+	assert f"Run \"uvx '{subroutine.mcp.relay._pinned()}' init\"" in said, said
 
 
 def test_the_relays_pin_is_the_one_the_release_writes_into_every_manifest () -> None:
@@ -8874,7 +8875,7 @@ def test_a_machine_with_no_terminal_program_is_given_a_pinned_uvx_remedy (
 	said = answered[0]["error"]["message"]
 	series = ".".join(subroutine.__version__.split(".")[:2])
 
-	assert f"Run 'uvx subroutine~={series}.0 db upgrade'" in said, said
+	assert f"Run \"uvx 'subroutine~={series}.0' db upgrade\"" in said, said
 
 
 def test_a_profile_in_force_is_carried_into_the_plugins_remedy (

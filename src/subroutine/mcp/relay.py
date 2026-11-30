@@ -818,13 +818,22 @@ def _how_to_make_one () -> str:
 			"no arguments."
 		)
 
-	pinned = subroutine.db.migrate.command("init", program=_pinned())
-
 	return (
-		f"Run 'uvx {pinned}' in a terminal to create one. That needs only 'uv' installed, which "
-		"is what launched this. To have 'subroutine' as a command as well, 'uv tool install "
-		"subroutine' first."
+		f'Run "{_through_uvx("init")}" in a terminal to create one. '
+		"That needs only 'uv' installed, which is what launched this. To have 'subroutine' as a "
+		"command as well, 'uv tool install subroutine' first."
 	)
+
+
+def _through_uvx (*words: str) -> str:
+	"""Return the command that runs ``words`` on this program's own series through ``uvx``.
+
+	**The requirement quoted** (`SR#5527`, L-5 of the cold review of 2026-11-30), as
+	``docs/connecting.md`` writes it: zsh reads ``~`` and ``=`` itself, so the bare form is not
+	the command it looks like in the shell most Macs open.
+	"""
+
+	return "uvx " + subroutine.db.migrate.command(*words, program=f"'{_pinned()}'")
 
 
 def _pinned () -> str:
@@ -894,11 +903,9 @@ def _how_to_upgrade_it () -> str:
 	found = _terminal_program()
 
 	if found is None:
-		pinned = subroutine.db.migrate.command(*words, program=_pinned())
-
 		return (
-			f"Run 'uvx {pinned}' in a terminal - it backs up first, then migrates. That needs only "
-			"'uv', which is what started this."
+			f'Run "{_through_uvx(*words)}" in a terminal - it backs up first, then migrates. That '
+			"needs only 'uv', which is what started this."
 		)
 
 	run = subroutine.db.migrate.command(*words)

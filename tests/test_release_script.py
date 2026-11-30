@@ -726,6 +726,53 @@ def test_a_dry_run_says_the_pin_it_would_write (
 	assert "subroutine~=0.1.0" in servers, "the dry run wrote the pin anyway"
 
 
+#: A published page that runs the package through ``uvx``, at the previous release's series and
+#: quoted as zsh needs it.
+PAGE = "# Connecting\n\n```console\n$ uvx 'subroutine~=0.1.0' init\n```\n"
+
+
+def _with_a_page (repository: pathlib.Path) -> pathlib.Path:
+	"""Give the fixture a published page carrying :data:`PAGE`, committed, and return it."""
+
+	page = repository / "docs" / "connecting.md"
+	page.parent.mkdir()
+	page.write_text(PAGE, encoding="utf-8")
+	_git(repository, "add", ".")
+	_git(repository, "commit", "-q", "-m", "a page that runs the package through uvx")
+
+	return page
+
+
+def test_a_page_s_uvx_pin_moves_with_the_bootstrap_s (
+	repository: pathlib.Path, cut: typing.Callable[..., subprocess.CompletedProcess[str]]
+) -> None:
+	"""`SR#5527`, L-5 of the cold review of 2026-11-30: a page's ``init`` at another series than
+	the plugin's makes an instance the plugin's own program may not read. Moved with the bootstrap,
+	its quotes kept, and committed with it."""
+
+	page = _with_a_page(repository)
+
+	done = cut("0.2.0", "--date", "2026-08-02")
+
+	assert done.returncode == 0, done.stderr
+	assert page.read_text(encoding="utf-8") == PAGE.replace("~=0.1.0", "~=0.2.0")
+	assert "docs/connecting.md" in _git(repository, "show", "--name-only", "--format=", "HEAD")
+
+
+def test_a_dry_run_names_the_page_it_would_move_and_writes_nothing (
+	repository: pathlib.Path, cut: typing.Callable[..., subprocess.CompletedProcess[str]]
+) -> None:
+	"""The dry run is read before cutting, so it names every file the release would move."""
+
+	page = _with_a_page(repository)
+
+	said = cut("0.2.0", "--date", "2026-08-02", "--dry-run")
+
+	assert said.returncode == 0, said.stderr
+	assert "docs/connecting.md: uvx is pointed at 'subroutine~=0.2.0'" in said.stdout, said.stdout
+	assert page.read_text(encoding="utf-8") == PAGE, "the dry run wrote the page anyway"
+
+
 def test_a_release_whose_gate_fails_is_committed_and_not_tagged (
 	repository: pathlib.Path, cut: typing.Callable[..., subprocess.CompletedProcess[str]]
 ) -> None:
