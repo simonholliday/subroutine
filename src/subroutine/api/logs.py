@@ -47,6 +47,7 @@ a link travels rather than a change to how one is written down.
 import copy
 import functools
 import logging
+import posixpath
 import re
 import urllib.parse
 
@@ -231,7 +232,32 @@ def _without_a_secret_segment (path: str) -> str:
 		if found is not None and not any(route.match(path) for route in _other_routes()):
 			return path[: found.start(1)] + REDACTED
 
+	# **And a spelling the router never serves, once normalised** (`SR#5535`, L-2 of the cold review
+	# of 2026-11-30): a ``..`` segment, which uvicorn logs as sent, and the absolute form its h11
+	# parser logs whole, ``http://host/v1/...`` or ``//host/v1/...``. Matched against the same
+	# routes, never a scan (decision `#5097`), and logged as normalised, its secret redacted. After
+	# the two loops above, so ``//v1/...`` is read there as a doubled slash rather than as a host.
+	normal = _normalised(path)
+
+	if normal != path:
+		again = _without_a_secret_segment(normal)
+
+		if again != normal:
+			return again
+
 	return path
+
+
+#: An absolute form's ``scheme://authority``, or a leading ``//authority``.
+_AUTHORITY = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*:)?//[^/]*")
+
+
+def _normalised (path: str) -> str:
+	"""Return a request path as a router reads it: an absolute form's authority dropped, then
+	``.``, ``..`` and doubled slashes resolved. ``normpath`` keeps two leading slashes, which is why
+	the authority goes first."""
+
+	return posixpath.normpath(_AUTHORITY.sub("", path, count=1) or "/")
 
 
 def redacted (path: str) -> str:

@@ -172,6 +172,9 @@ def test_a_path_that_merely_resembles_a_feed_is_left_alone () -> None:
 		"/v1/calendars",
 		"/v1/calendars/145ed614/reset",
 		"/v1/tasks/JJFjVTs4jjak_qGOXkucTeZdt3OSwTQkLKQ22GAl9bc.ics",
+		# Another route once normalised, as a feed's address is (`SR#5535`): still readable.
+		"/v1/x/../calendars/145ed614/reset",
+		"http://subroutine.example.com/v1/calendars/145ed614/reset",
 	):
 		assert subroutine.api.logs.redacted(ordinary) == ordinary, ordinary
 
@@ -372,14 +375,22 @@ def test_it_is_installed_on_the_logger_the_server_uses () -> None:
 		"/v1//calendars/",
 		"/v1/calendars//",
 		"/v1/./calendars/",
+		"/v1/x/../calendars/",
+		"http://subroutine.example.com/v1/calendars/",
+		"//subroutine.example.com/v1/calendars/",
 	],
-	ids=["capital v", "capital c", "a slash first", "a slash doubled", "a slash after", "a dot"],
+	ids=[
+		"capital v", "capital c", "a slash first", "a slash doubled", "a slash after", "a dot",
+		"a segment and two dots", "an absolute form", "a host after two slashes",
+	],
 )
 def test_a_feed_s_address_spelled_another_way_does_not_put_its_secret_in_the_log (
 	before: str,
 ) -> None:
 	"""`SR#5294`, M-6 of the cold review of 2026-11-11: the fixed part was matched only as the
-	router spells it, so a proxy's or a person's other spelling wrote the secret whole."""
+	router spells it, so a proxy's or a person's other spelling wrote the secret whole. **And a
+	``..`` segment and the absolute form** (`SR#5535`, L-2 of the cold review of 2026-11-30), which
+	uvicorn logs as sent: matched once normalised."""
 
 	secret = "JJFjVTs4jjak_qGOXkucTeZdt3OSwTQkLKQ22GAl9bc"
 	line = _logged(before + "145ed614/" + secret + ".ics")
