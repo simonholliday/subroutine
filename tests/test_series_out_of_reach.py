@@ -415,6 +415,54 @@ def test_a_series_is_assigned_only_to_somebody_who_can_see_where_it_is (
 	assert place.series.assignee_id == place.laurence.id
 
 
+def test_a_series_assigned_from_now_on_reaches_its_occurrence_only_for_somebody_who_sees_it (
+	session: sqlalchemy.orm.Session,
+) -> None:
+	"""`SR#5520`, M-1 from the series' side (M-4 (a) of the cold review of 2026-11-30): keanu assigns the
+	series itself to laurence from now on, and its live occurrence, moved alone to `web`, still
+	holds the series' assignee, so it takes laurence too. With `web` private, laurence cannot see
+	it, so the edit is refused in the occurrence's place's words; shared into `web`, he takes both.
+	"""
+
+	place = Place(session, count=None)
+	# The occurrence goes back to the series' assignee, so the edit from now on is carried to it.
+	reset = place.ask(
+		place.keanu,
+		"PATCH",
+		f"/v1/tasks/{place.ref}",
+		json={"assignee": None, "applies_to": "this_one"},
+	)
+
+	assert reset.status_code == 200, reset.text
+
+	hidden = place.ask(place.keanu, "PATCH", "/v1/projects/web", json={"visibility": "private"})
+
+	assert hidden.status_code == 200, hidden.text
+
+	series = place.series
+
+	assert series.assignee_id is None
+	assert place.key_of(series) == "aaa"
+
+	assigning = {"assignee": place.laurence.username, "applies_to": "from_now_on"}
+	answer = place.ask(place.keanu, "PATCH", f"/v1/tasks/{series.ref}", json=assigning)
+
+	assert answer.status_code == 422, answer.text
+	assert answer.json()["detail"] == (
+		f"{place.laurence.username} cannot see web, so every one from now on cannot be assigned "
+		"to them."
+	), _said(answer)
+	assert place.series.assignee_id is None
+	assert place.ask(place.keanu, "GET", f"/v1/tasks/{place.ref}").json()["assignee"] is None
+
+	_shared(place, "web", place.laurence)
+	allowed = place.ask(place.keanu, "PATCH", f"/v1/tasks/{series.ref}", json=assigning)
+
+	assert allowed.status_code == 200, allowed.text
+	assert place.series.assignee_id == place.laurence.id
+	assert place.ask(place.laurence, "GET", f"/v1/tasks/{place.ref}").status_code == 200
+
+
 def test_a_series_edited_from_now_on_reaches_its_occurrence_only_where_the_credential_writes (
 	session: sqlalchemy.orm.Session,
 ) -> None:
