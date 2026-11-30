@@ -12,6 +12,7 @@ wrote, and these tests check the shape against the only thing that reads it as C
 does.
 """
 
+import errno
 import json
 import os
 import pathlib
@@ -421,6 +422,55 @@ def test_a_settings_file_keeps_its_mode_whatever_the_umask (
 
 	if attributes:
 		assert os.getxattr(where, "user.subroutine.kept") == b"yes"
+
+
+def test_an_attribute_the_writer_may_not_set_leaves_the_others_carried (
+	run: typing.Callable[..., typer.testing.Result],
+	home: pathlib.Path,
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	"""`SR#5526`, L-3 of the cold review of 2026-11-30: the first attribute refused lost the rest.
+
+	One suppress held the whole loop, so an attribute the writer may not set - an SELinux label an
+	unprivileged writer is refused, say - ended it, and an ACL listed after it was dropped. The
+	first attribute set is refused here, whichever the filesystem lists first.
+	"""
+
+	run("init", "--username", "si", "--workspace", "Personal")
+	where = home / ".claude" / "settings.json"
+	where.parent.mkdir(parents=True, exist_ok=True)
+	where.write_text("{}\n", encoding="utf-8")
+	held = {"user.subroutine.first": b"one", "user.subroutine.second": b"two"}
+
+	try:
+		for name, value in held.items():
+			os.setxattr(where, name, value)
+
+	except (AttributeError, OSError):
+		pytest.skip("this filesystem holds no user attribute")
+
+	refused: list[str] = []
+	setting = os.setxattr
+
+	def refusing_the_first (target: typing.Any, name: str, value: bytes, *rest: typing.Any) -> None:
+		"""Refuse the first attribute set, as a label the writer may not set is refused."""
+
+		if not refused:
+			refused.append(name)
+
+			raise PermissionError(errno.EPERM, "Operation not permitted", name)
+
+		setting(target, name, value, *rest)
+
+	with monkeypatch.context() as patched:
+		patched.setattr(os, "setxattr", refusing_the_first)
+		run("setup", "claude", "--yes")
+
+	(kept,) = set(held) - set(refused)
+
+	assert refused, "nothing was refused, so this proves nothing"
+	assert kept in os.listxattr(where), os.listxattr(where)
+	assert os.getxattr(where, kept) == held[kept]
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a folder whatever its mode")

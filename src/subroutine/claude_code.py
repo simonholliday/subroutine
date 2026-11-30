@@ -316,8 +316,18 @@ def _carried_over (old: pathlib.Path, descriptor: int) -> None:
 		os.fchown(descriptor, -1, held.st_gid)
 
 	if sys.platform == "linux":
-		with contextlib.suppress(OSError):
-			for name in os.listxattr(old):
+		try:
+			names = os.listxattr(old)
+
+		except OSError:
+			names = []
+
+		# **Each attribute as far as the writer may, not the first few** (`SR#5526`, L-3 of the
+		# cold review of 2026-11-30): one suppress around the loop ended it at the first attribute
+		# the writer may not set - an SELinux label, say - and lost every one after it, the ACL's
+		# among them.
+		for name in names:
+			with contextlib.suppress(OSError):
 				os.setxattr(descriptor, name, os.getxattr(old, name))
 
 
