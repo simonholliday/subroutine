@@ -10,6 +10,11 @@ saying to move it; ``serve`` and ``mcp`` say the same and go on, and ``doctor`` 
 **And under ``connections`` itself** (`SR#5295`, M-7 of the cold review of 2026-11-11): a bare
 ``[connections]`` header, a dotted ``connections.protected`` and an inline table each filed it
 there, where it set nothing, and ``db restore`` again replaced the database unasked.
+
+**And all the way down, with a hint that can be followed** (`SR#5523`, L-1 and L-2 of the cold
+review of 2026-11-30): ``[[connections]]`` and ``[connections.x.y]`` were not refused at all, and
+under ``connections`` itself the refusal said to move the line above a ``[connections.…]`` table
+that need not exist, or that it was above already.
 """
 
 import json
@@ -223,8 +228,15 @@ UNDER_CONNECTIONS: dict[str, typing.Callable[[str], str]] = {
 	"an inline table": lambda before: "connections = {protected = true}\n" + before,
 }
 
-#: What every surface says of them.
-INSIDE_ITSELF = "'protected' is written inside [connections], where it sets nothing."
+#: What every surface says of them, and what it says to do instead, which works for each.
+INSIDE_ITSELF = (
+	"'protected' is written under connections itself - as connections.protected, in "
+	"connections = {…} or below a [connections] line - where it sets nothing."
+)
+TOP = (
+	"Write it as plain 'protected = …' at the top of the file, before any line that begins with "
+	"'['."
+)
 
 
 def _written_under_connections (spelling: str) -> None:
@@ -251,7 +263,7 @@ def test_under_connections_itself_a_restore_is_refused_before_anything_is_replac
 	refused = run("db", "restore", name, "--recover", expect=1)
 	said = _said(refused)
 
-	assert INSIDE_ITSELF in said and MOVE in said, said
+	assert INSIDE_ITSELF in said and TOP in said, said
 
 	path.write_text(before, encoding="utf-8")
 
@@ -271,7 +283,7 @@ def test_under_connections_itself_a_command_refuses_in_one_sentence (
 
 	said = _said(run(*command, expect=1))
 
-	assert said.count(INSIDE_ITSELF) == 1 and MOVE in said, said
+	assert said.count(INSIDE_ITSELF) == 1 and TOP in said, said
 	assert "must be a table" not in said, said
 
 
@@ -320,9 +332,13 @@ def test_one_under_connections_and_one_in_a_table_are_named_in_one_refusal (
 		subroutine.config.read_config_file()
 
 	assert refused.value.detail.endswith(
-		": 'protected' inside [connections] and 'backup_directory' inside [connections.local] are "
-		"written where they set nothing."
+		": 'protected' under connections itself and 'backup_directory' inside [connections.local] "
+		"are written where they set nothing."
 	), refused.value.detail
+	assert refused.value.hint == (
+		"Write each as plain '<setting> = …' at the top of the file, before any line that begins "
+		"with '['."
+	), refused.value.hint
 	assert [one.field for one in refused.value.errors] == [
 		"connections.protected",
 		"connections.local.backup_directory",
@@ -341,3 +357,141 @@ def test_a_connection_named_like_a_setting_is_still_a_connection (home: pathlib.
 	written = subroutine.config.read_config_file()
 
 	assert written["connections"]["timezone"] == {"url": "https://tasks.example.com"}
+
+
+#: A connection's table, as somebody would write one.
+WORK = '[connections.work]\nurl = "https://tasks.example.com"\n'
+
+#: Each place ``protected = true`` can be written where it sets nothing, as what is added to the
+#: file and the one line of it that writes the setting.
+MISPLACED: dict[str, tuple[str, str]] = {
+	"a dotted key": ("connections.protected = true\n", "connections.protected = true"),
+	"an inline table": ("connections = {protected = true}\n", "connections = {protected = true}"),
+	"a bare header before a table": (
+		"[connections]\nprotected = true\n\n" + WORK,
+		"protected = true",
+	),
+	"a bare header after a table": (
+		WORK + "\n[connections]\nprotected = true\n",
+		"protected = true",
+	),
+	"a named table": (WORK + "protected = true\n", "protected = true"),
+}
+
+
+def _followed (text: str, line: str, hint: str) -> str:
+	"""Return the file rewritten as ``hint`` says, ``line`` taken from where it was written."""
+
+	lines = text.splitlines()
+	lines.remove(line)
+
+	if hint == MOVE:
+		tables = [at for at, one in enumerate(lines) if one.startswith("[connections.")]
+
+		assert tables, f"there is no [connections.…] table to move it above:\n{text}"
+
+		lines.insert(tables[0], line)
+
+	else:
+		assert hint == TOP, hint
+
+		lines.insert(0, "protected = true")
+
+	return "\n".join(lines) + "\n"
+
+
+@pytest.mark.parametrize("spelling", MISPLACED)
+def test_the_hint_once_followed_protects_the_instance (run: Run, spelling: str) -> None:
+	"""L-1: the hint said to move the line above the first ``[connections.…]`` table, which a dotted
+	or an inline file has none of, and which a bare ``[connections]`` header is above already."""
+
+	run("init")
+	path = subroutine.config.config_file_path()
+	added, line = MISPLACED[spelling]
+	path.write_text(path.read_text(encoding="utf-8") + added, encoding="utf-8")
+
+	with pytest.raises(subroutine.config.SettingInsideAConnection) as refused:
+		subroutine.config.read_config_file()
+
+	path.write_text(
+		_followed(path.read_text(encoding="utf-8"), line, refused.value.hint or ""),
+		encoding="utf-8",
+	)
+	shown = run("config", "show").output
+
+	assert re.search(r"^protected +True ", shown, re.M), shown
+
+
+#: Two spellings that file ``protected`` deeper than one table, which nothing refused, each with
+#: what is said of it.
+DEEPER: dict[str, tuple[str, str]] = {
+	"an array of tables": (
+		"[[connections]]\nprotected = true\n",
+		"'protected' is written inside [[connections]], where it sets nothing.",
+	),
+	"a table below a connection's": (
+		"[connections.x.y]\nprotected = true\n",
+		"'protected' is written inside [connections.x.y], where it sets nothing.",
+	),
+}
+
+
+def _written_deeper (spelling: str) -> str:
+	"""Write ``protected = true`` deeper than one table, in one of :data:`DEEPER`'s spellings, and
+	return the file as it was before."""
+
+	path = subroutine.config.config_file_path()
+	before = path.read_text(encoding="utf-8")
+	path.write_text(before + DEEPER[spelling][0], encoding="utf-8")
+
+	return before
+
+
+@pytest.mark.parametrize("spelling", DEEPER)
+def test_deeper_a_restore_is_refused_before_anything_is_replaced (run: Run, spelling: str) -> None:
+	"""L-2: ``db restore --recover`` said it was about to replace the database, and did."""
+
+	run("init", "--workspace", "Real")
+	run("add", "Keep me")
+	name = test_instances._backup_name(run("db", "backup").output)
+	run("add", "Written after the backup")
+	before = _written_deeper(spelling)
+
+	said = _said(run("db", "restore", name, "--recover", expect=1))
+
+	assert DEEPER[spelling][1] in said and TOP in said, said
+	assert "About to replace" not in said, said
+
+	_put_back(before)
+
+	assert "Written after the backup" in run("list").output, "the database was replaced"
+
+
+@pytest.mark.parametrize("spelling", DEEPER)
+def test_deeper_config_show_refuses_in_one_sentence (run: Run, spelling: str) -> None:
+	"""``list`` refused these already, in words about connections; ``config show`` showed the
+	instance unprotected."""
+
+	run("init")
+	_written_deeper(spelling)
+
+	said = _said(run("config", "show", expect=1))
+
+	assert said.count(DEEPER[spelling][1]) == 1 and TOP in said, said
+
+
+@pytest.mark.parametrize("spelling", DEEPER)
+def test_deeper_serve_says_it_once_and_starts (
+	run: Run, monkeypatch: pytest.MonkeyPatch, spelling: str
+) -> None:
+	"""Read past, as every other spelling is."""
+
+	run("init")
+	_written_deeper(spelling)
+	started: dict[str, typing.Any] = {}
+	monkeypatch.setattr("uvicorn.run", lambda app, **given: started.update(given))
+	monkeypatch.setattr(subroutine.cli.main, "_refuse_a_port_in_use", lambda host, port: None)
+	served = _said(run("serve"))
+
+	assert started, "serve refused, or never reached uvicorn"
+	assert served.count(DEEPER[spelling][1]) == 1, served

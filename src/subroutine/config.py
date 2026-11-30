@@ -583,8 +583,9 @@ def probe_sqlite_locking (directory: pathlib.Path) -> str | None:
 
 
 class SettingInsideAConnection (subroutine.errors.ValidationError):
-	"""A setting of the instance written inside ``[connections]`` or a ``[connections.<name>]``
-	table - `SR#5166`, `SR#5295`.
+	"""A setting of the instance written anywhere under ``connections``: inside ``[connections]``,
+	a ``[connections.<name>]`` table, a table below one or ``[[connections]]`` - `SR#5166`,
+	`SR#5295`, `SR#5523`.
 
 	**A type of its own** so that this refusal can be named: :func:`read_config_file` raises it, and
 	:func:`inside_a_connection` and :func:`read_past_settings_inside_a_connection` return it to
@@ -596,6 +597,11 @@ class SettingInsideAConnection (subroutine.errors.ValidationError):
 #: Whether this process reads past a setting of the instance inside a connection's table rather
 #: than refusing the file (`SR#5166`): set once, by :func:`read_past_settings_inside_a_connection`.
 _reading_past = False
+
+#: Where a setting of the instance was found under ``connections``: each key and position from the
+#: top of the file down to the setting's own name - ``("connections", "local", "protected")``, or
+#: ``("connections", 0, "protected")`` below ``[[connections]]``.
+Place = tuple[str | int, ...]
 
 
 def read_config_file () -> dict[str, typing.Any]:
@@ -617,12 +623,13 @@ def read_config_file () -> dict[str, typing.Any]:
 	if not _reading_past:
 		raise _refused_inside(config_file_path(), inside)
 
-	for name, key in inside:
-		if name is None:
-			del written["connections"][key]
+	for place in inside:
+		table: typing.Any = written
 
-		else:
-			del written["connections"][name][key]
+		for part in place[:-1]:
+			table = table[part]
+
+		del table[place[-1]]
 
 	return written
 
@@ -661,9 +668,9 @@ def read_past_settings_inside_a_connection () -> SettingInsideAConnection | None
 	return inside_a_connection()
 
 
-def _inside_a_connection (written: dict[str, typing.Any]) -> list[tuple[str | None, str]]:
-	"""Return each setting of the instance written inside a connection's table, as the table's
-	name and the key, the name ``None`` for one written under ``connections`` itself.
+def _inside_a_connection (written: dict[str, typing.Any]) -> list[Place]:
+	"""Return where each setting of the instance is written under ``connections``, in the order the
+	file holds them.
 
 	**Only the instance's**: a key that is neither a connection's nor the instance's is
 	:mod:`subroutine.connections`' to refuse, and no name is both.
@@ -672,56 +679,126 @@ def _inside_a_connection (written: dict[str, typing.Any]) -> list[tuple[str | No
 	``[connections]`` header, a dotted ``connections.protected`` and an inline table each file the
 	setting there, where it sets nothing, and ``db restore`` replaced a database unasked. Only a
 	value that is not a table, so a connection named like a setting is still a connection.
+
+	**And all the way down** (`SR#5523`, L-2 of the cold review of 2026-11-30): ``[[connections]]``
+	and ``[connections.x.y]`` each filed ``protected`` deeper than one table, and ``db restore``
+	replaced a database unasked again. A connection holds only values, so nothing legitimate is
+	below one to be refused.
 	"""
 
 	connections = written.get("connections")
 
 	if not isinstance(connections, dict):
-		return []
+		return _settings_in(("connections",), connections)
 
-	found: list[tuple[str | None, str]] = []
+	found: list[Place] = []
 
 	for name, value in connections.items():
-		if isinstance(value, dict):
-			found.extend((name, key) for key in value if key in Settings.model_fields)
+		if not isinstance(value, dict) and name in Settings.model_fields:
+			found.append(("connections", name))
 
-		elif name in Settings.model_fields:
-			found.append((None, name))
+		else:
+			found.extend(_settings_in(("connections", name), value))
 
 	return found
 
 
-def _table (name: str | None) -> str:
-	"""Return how the table a setting was written in is spelled: ``[connections]`` for ``None``."""
+def _settings_in (place: Place, value: typing.Any) -> list[Place]:
+	"""Return where each setting of the instance is in ``value``, which is written at ``place``: a
+	table's keys, and each table of an array of them, however deep."""
 
-	return "[connections]" if name is None else f"[connections.{name}]"
+	if isinstance(value, list):
+		return [
+			found for index, one in enumerate(value) for found in _settings_in((*place, index), one)
+		]
+
+	if not isinstance(value, dict):
+		return []
+
+	found: list[Place] = []
+
+	for key, inner in value.items():
+		if key in Settings.model_fields:
+			found.append((*place, key))
+
+		else:
+			found.extend(_settings_in((*place, key), inner))
+
+	return found
 
 
-def _refused_inside (
-	path: pathlib.Path, inside: list[tuple[str | None, str]]
-) -> SettingInsideAConnection:
-	"""Return the one refusal of every setting of the instance inside a connection's table."""
+def _where (place: Place) -> str:
+	"""Return where the setting at ``place`` is written, as a reader would search the file for it:
+	``under connections itself``, or inside the header of the table holding it."""
+
+	table = place[:-1]
+
+	if table == ("connections",):
+		return "under connections itself"
+
+	header = ".".join(part for part in table if isinstance(part, str))
+
+	return f"inside [[{header}]]" if isinstance(table[-1], int) else f"inside [{header}]"
+
+
+def _in_a_named_table (place: Place) -> bool:
+	"""Whether the setting at ``place`` is in a ``[connections.<name>]`` table, and no deeper."""
+
+	return len(place) == 3 and isinstance(place[1], str)
+
+
+def _refused_inside (path: pathlib.Path, inside: list[Place]) -> SettingInsideAConnection:
+	"""Return the one refusal of every setting of the instance written under ``connections``.
+
+	**The hint `SR#5166` wrote is kept where it can be followed**, every setting in a
+	``[connections.<name>]`` table. Anywhere else it could not be (`SR#5523`, L-1 of the cold
+	review of 2026-11-30): ``connections.protected`` can be the file's first line already, with no
+	such table to move it above, and below a ``[connections]`` header it is often above one
+	already. What works for every spelling is the key alone, before any table begins.
+	"""
 
 	if len(inside) == 1:
-		((name, key),) = inside
-		said = f"'{key}' is written inside {_table(name)}, where it sets nothing."
-		hint = "Move it above the first [connections.…] table."
+		(place,) = inside
+		key = place[-1]
+
+		if place[:-1] == ("connections",):
+			said = (
+				f"'{key}' is written under connections itself - as connections.{key}, in "
+				"connections = {…} or below a [connections] line - where it sets nothing."
+			)
+
+		else:
+			said = f"'{key}' is written {_where(place)}, where it sets nothing."
 
 	else:
-		named = [f"'{key}' inside {_table(name)}" for name, key in inside]
+		named = [f"'{place[-1]}' {_where(place)}" for place in inside]
 		said = f"{', '.join(named[:-1])} and {named[-1]} are written where they set nothing."
-		hint = "Move them above the first [connections.…] table."
+
+	if all(_in_a_named_table(place) for place in inside):
+		hint = f"Move {'it' if len(inside) == 1 else 'them'} above the first [connections.…] table."
+
+	elif len(inside) == 1:
+		hint = (
+			f"Write it as plain '{inside[0][-1]} = …' at the top of the file, before any line that "
+			"begins with '['."
+		)
+
+	else:
+		hint = (
+			"Write each as plain '<setting> = …' at the top of the file, before any line that "
+			"begins with '['."
+		)
 
 	return SettingInsideAConnection(
 		f"{path} cannot be used: {said}",
 		errors=[
 			subroutine.errors.FieldError(
-				field=".".join(part for part in ("connections", name, key) if part),
+				field=".".join(str(part) for part in place),
 				code="invalid_field_value",
-				message=f"'{key}' is a setting of the instance, and sets nothing inside "
-				f"{_table(name)}.",
+				message=f"'{place[-1]}' is a setting of the instance, and sets nothing "
+				f"{_where(place)}.",
 			)
-			for name, key in inside
+			for place in inside
 		],
 		hint=hint,
 	)
