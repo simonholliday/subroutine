@@ -189,6 +189,73 @@ def test_the_terminal_refuses_both_the_same_way (
 		assert refused.value.errors[0].hint == "Choose somebody who can act."
 
 
+def _departed (world: World, role: str) -> User:
+	"""Seat gloria with ``role`` while she can act, then deactivate her: she has left."""
+
+	gloria = _member(world, "gloria")
+	subroutine.domain.workspaces.set_member_role(
+		world.session, world.workspace, gloria, role_key=role
+	)
+	subroutine.domain.users.set_active(world.session, gloria, active=False)
+	world.session.flush()
+
+	return gloria
+
+
+@pytest.mark.parametrize("lower", ["admin", "member"])
+def test_a_departed_owner_may_be_moved_down (session: sqlalchemy.orm.Session, lower: str) -> None:
+	"""`SR#5537`, a bullet of L-2 of the cold review of 2026-11-30, decision `#5515`: moving her
+	to administrator was refused, telling whoever did it to choose somebody who can act. A demotion
+	adds no power, so nothing it was refused for is reached."""
+
+	world = test_api_tasks._world(session)
+	gloria = _departed(world, "owner")
+	path = f"/v1/workspaces/{world.workspace.slug}/members/{gloria.username}"
+	moved = world.call("PATCH", path, json={"role": lower})
+
+	assert moved.status_code == 200, moved.text
+	assert _role_of(world, gloria) == lower
+
+
+def test_a_departed_administrator_is_not_made_owner (session: sqlalchemy.orm.Session) -> None:
+	"""`SR#5537`: it adds deleting the workspace, which an administrator does not hold."""
+
+	world = test_api_tasks._world(session)
+	gloria = _departed(world, "admin")
+	path = f"/v1/workspaces/{world.workspace.slug}/members/{gloria.username}"
+
+	_assert_refused(
+		world.call("PATCH", path, json={"role": "owner"}), _said(world, gloria, "has left")
+	)
+
+	assert _role_of(world, gloria) == "admin"
+
+
+def test_the_terminal_moves_a_departed_owner_down_and_refuses_one_up (
+	session: sqlalchemy.orm.Session,
+) -> None:
+	"""`SR#5537` through the local client, as the API."""
+
+	world = test_api_tasks._world(session)
+	client = subroutine.clients.local.Client(
+		subroutine.connections.Connection(name="local"),
+		subroutine.config.Settings(dev_mode=True, local_user=world.user.username),
+		session_factory=api_support.factory_for(session),
+	)
+	owner = _departed(world, "owner")
+	admin = _departed(world, "admin")
+	slug = world.workspace.slug
+
+	with client:
+		client.set_member_role(username=owner.username, role="admin", workspace=slug)
+
+		with pytest.raises(subroutine.errors.ValidationError) as refused:
+			client.set_member_role(username=admin.username, role="owner", workspace=slug)
+
+	assert _role_of(world, owner) == "admin"
+	assert refused.value.detail == _said(world, admin, "has left")
+
+
 @pytest.mark.parametrize("role", ADMINISTERING)
 def test_somebody_who_can_act_is_given_it_on_joining (
 	session: sqlalchemy.orm.Session, role: str

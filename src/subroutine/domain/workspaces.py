@@ -821,6 +821,12 @@ def _deletes (role: subroutine.db.models.identity.Role) -> bool:
 	return subroutine.permissions.WORKSPACE_DELETE in (role.permissions or [])
 
 
+#: What a role grants that administers the workspace, which an account that cannot act may not gain.
+_ADMINISTERING = frozenset(
+	{subroutine.permissions.WORKSPACE_ADMIN, subroutine.permissions.WORKSPACE_DELETE}
+)
+
+
 def _refuse_administering_by_who_cannot_act (
 	session: sqlalchemy.orm.Session,
 	workspace: subroutine.db.models.identity.Workspace,
@@ -828,6 +834,7 @@ def _refuse_administering_by_who_cannot_act (
 	role: subroutine.db.models.identity.Role,
 	*,
 	seated: bool,
+	held: subroutine.db.models.identity.Role | None = None,
 ) -> None:
 	"""Refuse a role that administers the workspace to an account that cannot act - `SR#5309`.
 
@@ -841,9 +848,19 @@ def _refuse_administering_by_who_cannot_act (
 	is one yet, and an active agent whose person is not here may be added before them, listed as
 	stopped until they arrive. A member's agent whose person was taken out has stopped, and is
 	refused.
+
+	**Only for what the change adds** (`SR#5537`, a bullet of L-2 of the cold review of 2026-11-30,
+	decision `#5515`): a departed owner moved down to administrator was refused, with a hint to
+	choose somebody who can act, though a demotion adds no power. Refused only where the role gives
+	``workspace:admin`` or ``workspace:delete`` that ``held``, the role they hold now, did not -
+	nothing where they are being added - so a departed administrator made owner still is.
 	"""
 
-	if subroutine.permissions.WORKSPACE_ADMIN not in (role.permissions or []):
+	adds = _ADMINISTERING.intersection(role.permissions or []) - set(
+		() if held is None else held.permissions or []
+	)
+
+	if not adds:
 		return
 
 	if subroutine.domain.accountability.can_act(
@@ -1016,7 +1033,9 @@ def set_member_role (
 	_refuse_an_owner_to_anybody_but_an_owner(
 		session, workspace, held, wanted, actor=actor, making=wanted
 	)
-	_refuse_administering_by_who_cannot_act(session, workspace, user, wanted, seated=True)
+	_refuse_administering_by_who_cannot_act(
+		session, workspace, user, wanted, seated=True, held=held
+	)
 
 	# **The guard is reached from here too, and it was written for removals only** — a
 	# demotion strands a workspace exactly as a removal does, by a different verb, and the
