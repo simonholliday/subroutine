@@ -107,7 +107,9 @@ class Place:
 				"title": "Water the plants",
 				"project": "aaa",
 				"recurrence": rule,
-				"due": "2031-12-01",
+				# Decades off: a series of one whose day has come round names no day still to
+				# come, and is refused (`#5549`).
+				"due": "2059-12-01",
 			},
 		)
 

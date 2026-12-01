@@ -1503,7 +1503,8 @@ def test_plan_and_defer_move_a_task_between_days (
 
 	run("agenda")
 
-	hidden = run("defer", "1", "2026-12-01")
+	# A day decades off: a deferral to a day that has come round hides nothing (`#5549`).
+	hidden = run("defer", "1", "2054-12-01")
 
 	assert "Deferred until" in hidden.output
 
@@ -4510,7 +4511,9 @@ def test_a_deferred_task_says_so_wherever_it_appears (
 	"""
 
 	run("init")
-	run("add", "Renew the passport from 2026-12-01 due 2026-12-15")
+	# Decades off, and on the same weekdays as the 2026 these were first written in: a deferral
+	# to a day that has come round hides nothing (`#5549`).
+	run("add", "Renew the passport from 2054-12-01 due 2054-12-15")
 
 	# Hidden from the agenda, which is the behaviour being explained rather than a defect.
 	assert "Renew the passport" not in run("agenda").output
@@ -12554,10 +12557,12 @@ def test_a_date_written_with_its_year_reaches_the_item_in_that_year (
 	drives each to the stored deadline, which the capture suite cannot reach by construction.
 	"""
 
+	# Decades off: a written year is read only from a year before today, so 2028 stopped being
+	# one in 2030 (`#5549`).
 	run("init", "--username", "si", "--workspace", "Personal")
-	run("add", "Ship the beta by 31 March 2028")
+	run("add", "Ship the beta by 31 March 2056")
 	run("add", "Ship the release")
-	run("update", "2", "--due", "March 31, 2028")
+	run("update", "2", "--due", "March 31, 2056")
 
 	for number, title in (("1", "Ship the beta"), ("2", "Ship the release")):
 		stored = json.loads(run("show", number, "--json").output)["item"]
@@ -12568,7 +12573,7 @@ def test_a_date_written_with_its_year_reaches_the_item_in_that_year (
 		)
 
 		assert stored["title"] == title, stored
-		assert (due.date(), stored["due_is_all_day"]) == (datetime.date(2028, 3, 31), True), stored
+		assert (due.date(), stored["due_is_all_day"]) == (datetime.date(2056, 3, 31), True), stored
 
 
 @pytest.mark.parametrize("word", sorted(subroutine.domain.dates.WHOLE_DAY_KEYWORDS))

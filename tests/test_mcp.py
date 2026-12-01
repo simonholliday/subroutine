@@ -1775,7 +1775,10 @@ def test_an_agent_can_defer_with_the_grammar_a_person_types (
 	"""
 
 	ref = _added(bound, "Chase the invoice")
-	answered, failed = _called(bound, "subroutine_update", ref=ref, defer="2026-12-01")
+
+	# A day decades off, because a deferral to a day that has come round hides nothing: this
+	# deferred to 2026-12-01 and failed from that morning (`#5549`).
+	answered, failed = _called(bound, "subroutine_update", ref=ref, defer="2054-12-01")
 
 	assert not failed, answered
 
@@ -4347,7 +4350,8 @@ def test_asking_who_you_are_says_when_a_credential_stops_working (
 		session,
 		user=setup.user,
 		title="the agent",
-		expires_at=datetime.datetime(2030, 1, 15, 12, tzinfo=datetime.UTC),
+		# Decades off, because an expired credential answers nothing at all (`#5549`).
+		expires_at=datetime.datetime(2058, 1, 15, 12, tzinfo=datetime.UTC),
 	)
 	session.flush()
 
@@ -4365,7 +4369,7 @@ def test_asking_who_you_are_says_when_a_credential_stops_working (
 		text, failed = _called(server, "subroutine_whoami")
 
 	assert not failed
-	assert "This credential may do everything its owner can do; until 2030-01-15." in text, text
+	assert "This credential may do everything its owner can do; until 2058-01-15." in text, text
 
 
 def test_a_person_on_these_tools_is_told_how_an_agent_gets_a_name_of_its_own (

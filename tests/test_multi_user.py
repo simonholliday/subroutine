@@ -1872,9 +1872,11 @@ def test_a_new_credential_says_what_it_may_do_and_until_when (
 
 	run("init", "--workspace", "Acme")
 
-	made = run("token", "create", "--title", "Laptop", "--expires", "2030-01-15").output
+	# Decades off, because `whoami` below presents it and an expired credential is refused
+	# (`#5549`).
+	made = run("token", "create", "--title", "Laptop", "--expires", "2058-01-15").output
 
-	assert "This credential may do everything its owner can do; until 2030-01-1" in made, made
+	assert "This credential may do everything its owner can do; until 2058-01-1" in made, made
 	assert "anything filed underneath" not in made, "it names no project"
 
 	monkeypatch.setenv(
@@ -1882,7 +1884,7 @@ def test_a_new_credential_says_what_it_may_do_and_until_when (
 	)
 	answered = run("whoami").output
 
-	assert "This credential may do everything its owner can do; until 2030-01-1" in answered, (
+	assert "This credential may do everything its owner can do; until 2058-01-1" in answered, (
 		answered
 	)
 

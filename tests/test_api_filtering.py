@@ -203,10 +203,11 @@ def test_a_relative_expression_reaches_the_route (world: World) -> None:
 
 	`?due_before=start_of_week+3d` was a 422 saying "invalid character in year" while `/v1/meta`
 	published that grammar with examples — the gap `#815` was filed to close. Asserted as "no
-	older than a year" rather than by row, because the fixture's days are fixed and *now* is not.
+	older than fifty years" rather than by row, because the fixture's days are fixed and *now* is
+	not: "a year" held only until those days were a year old (`#5549`).
 	"""
 
-	answer = world.call("GET", "/v1/tasks?created_at.gte=now-1y")
+	answer = world.call("GET", "/v1/tasks?created_at.gte=now-50y")
 
 	assert answer.status_code == 200, answer.text
 	assert len(answer.json()["items"]) == 3
@@ -1254,8 +1255,9 @@ def test_the_older_spelling_reaches_the_expression_grammar_too (world: World) ->
 	# `now-1y` answered 200 with three rows — and a parameter that is *ignored* answers exactly
 	# that, so it survived the falsification that emptied `ALIASES`. Every deadline here is in
 	# the past, so `now` must exclude all three, and only a filter that was genuinely applied
-	# can tell the two apart.
-	assert world.titles("/v1/tasks?due_after=now-1y") == ["the 1st", "the 3rd", "the 5th"]
+	# can tell the two apart. Fifty years rather than one, because the deadlines are fixed days
+	# and a year back from today stops reaching them a year after them (`#5549`).
+	assert world.titles("/v1/tasks?due_after=now-50y") == ["the 1st", "the 3rd", "the 5th"]
 	assert world.titles("/v1/tasks?due_after=now") == []
 
 

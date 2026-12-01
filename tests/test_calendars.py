@@ -975,6 +975,8 @@ def test_an_all_day_exclusion_is_written_as_a_date (
 	project = _project(session, workspace)
 	actor = subroutine.domain.authentication.Principal(user=owner)
 
+	# Made and moved at :data:`NOW`, as the feed is read: made today, the series starts today,
+	# and the further today is from NOW the further outside the feed's window (`#5549`).
 	made = subroutine.domain.tasks.create(
 		session,
 		project=project,
@@ -982,6 +984,7 @@ def test_an_all_day_exclusion_is_written_as_a_date (
 		title="Bin day",
 		type_key="event",
 		recurrence="every tuesday",
+		now=NOW,
 	)
 	session.flush()
 
@@ -994,6 +997,7 @@ def test_an_all_day_exclusion_is_written_as_a_date (
 		actor=actor,
 		starts=made.starts_at + datetime.timedelta(days=2),
 		applies_to=subroutine.domain.tasks.THIS_ONE,
+		now=NOW,
 	)
 	session.flush()
 
@@ -1109,6 +1113,8 @@ def test_a_repeating_birthday_is_not_labelled_as_a_deadline (
 		("Anna's birthday", "event", "every year on 14 March"),
 		("Pay the council tax", "task", "every month on the 1st"),
 	):
+		# Made at :data:`NOW`, as the feed is read: made today, the birthday starts on the
+		# next 14 March after today, which is not 2027's from that day on (`#5549`).
 		subroutine.domain.tasks.create(
 			session,
 			project=project,
@@ -1116,6 +1122,7 @@ def test_a_repeating_birthday_is_not_labelled_as_a_deadline (
 			title=title,
 			type_key=kind,
 			recurrence=rule,
+			now=NOW,
 		)
 
 	session.flush()
