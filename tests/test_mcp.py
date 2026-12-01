@@ -3279,6 +3279,8 @@ def test_a_boolean_given_a_string_is_refused_rather_than_read_as_true (
 
 def test_the_change_feed_tells_an_agent_which_kinds_it_covers (
 	bound: subroutine.mcp.protocol.Server,
+	session: sqlalchemy.orm.Session,
+	monkeypatch: pytest.MonkeyPatch,
 ) -> None:
 	"""`SR#1085` on the surface it was found for, and Simon's decision of 2026-08-22.
 
@@ -3296,9 +3298,22 @@ def test_the_change_feed_tells_an_agent_which_kinds_it_covers (
 	so reporting the newest instantly is how a change ends up behind a cursor that has already
 	passed it. Without waiting, the second call returns the *empty* branch and the populated one
 	is asserted by nothing while the test reads as covering both.
+
+	**The first call is asked as of the fixture's first write** (`SR#5544`, L-6 of the cold review
+	of 2026-11-30). The fixture writes four events setting the instance up, so a first call more
+	than a second after them - a loaded machine - was answered with those four. Pinning the feed's
+	clock to the earliest of them makes the answer empty because nothing existed before it, not
+	because the call was quick; the events keep the times they were written at.
 	"""
 
-	empty, failed = _called(bound, "subroutine_changes")
+	event = subroutine.db.models.activity.Event
+	first = session.scalars(
+		sqlalchemy.select(event.created_at).order_by(event.created_at).limit(1)
+	).one()
+
+	with monkeypatch.context() as frozen:
+		frozen.setattr(subroutine.db.types, "utcnow", lambda: first)
+		empty, failed = _called(bound, "subroutine_changes")
 
 	assert not failed, empty
 	assert "Nothing has changed." in empty, empty
