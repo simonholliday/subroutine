@@ -2507,7 +2507,7 @@ def check_key (normalized_key: str, *, given: str | None = None) -> None:
 					if not normalized_key
 					else f"{normalized_key!r} is not a usable key.",
 					hint="A key is lower case: a letter, then letters, digits and hyphens "
-					"between them - 'sr', 'home', 'web-sales'.",
+					"between them - 'web', 'ops', 'web-redesign'.",
 				)
 			],
 		)

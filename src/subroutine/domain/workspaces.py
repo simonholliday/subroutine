@@ -1439,7 +1439,7 @@ def validated_slug (
 					field="slug",
 					code="invalid_field_value",
 					message=f"{slug!r} contains nothing usable as a short name.",
-					hint="Try something like 'home' or 'acme-engineering'.",
+					hint="Try something like 'metacortex' or 'personal'.",
 				)
 			],
 		)
@@ -1462,8 +1462,8 @@ def validated_slug (
 					field="slug",
 					code="invalid_field_value",
 					message=f"{normalized!r} starts with {normalized[0]!r}.",
-					hint="A short name is part of an address - 'work/acme/42' - so it must not "
-					"read as a number. Try 'acme' or 'q3-planning'.",
+					hint="A short name is part of an address - 'work/metacortex/42' - so it must not "
+					"read as a number. Try 'metacortex' or 'personal'.",
 				)
 			],
 		)

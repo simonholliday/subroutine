@@ -908,7 +908,7 @@ def _grammars () -> dict[str, subroutine.views.Grammar]:
 			],
 			examples=[
 				"Renew the domain by friday !4",
-				"Fix the header +web #bug ~2h @alice",
+				"Fix the header +web #bug ~2h @keanu",
 				"Call the dentist tomorrow",
 				"Holiday in Dawlish from 2 to 12 October",
 				"Solar eclipse today at 18:30",

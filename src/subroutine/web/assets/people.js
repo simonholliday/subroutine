@@ -518,7 +518,7 @@ export function Issuing ({ subject, offers, workspaces, onIssue, onCancel, busy 
 				? html`
 					<label class="field">
 						<span>What to call it</span>
-						<input name="who" required placeholder="claude-nuc14" />
+						<input name="who" required placeholder="claude" />
 					</label>
 				`
 				: null}

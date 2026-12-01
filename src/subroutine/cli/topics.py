@@ -169,7 +169,7 @@ range, and combine it with --project, --assignee or a search.
 For what was *worked on* rather than what changed, ask touched_at:
 
   subroutine list --filter touched_at.gte=yesterday
-  subroutine list --filter touched_at.gte=start_of_week --filter touched_by.eq=si
+  subroutine list --filter touched_at.gte=start_of_week --filter touched_by.eq=keanu
 
 That covers a comment or a status change as well as an edit - neither of which
 moves updated_at on the item itself. Claiming something does not count."""
@@ -226,7 +226,7 @@ def _capture_body () -> str:
 
 Rules worth knowing:
 
-  Nothing is ever lost. 'Email Bob re: 3pm' stays exactly as typed, because
+  Nothing is ever lost. 'Email Carrie-Anne re: 3pm' stays exactly as typed, because
   none of it is grammar. So does 'Fix issue #12': a reference is *entirely*
   digits and a tag is anything else, so #12 is item 12 and #3d-printing is a tag.
 
@@ -483,7 +483,7 @@ say so. 'subroutine connections' lists them.
 To reach a server as well, you need its address and a token from
 whoever runs it. Then:
 
-  subroutine connections add work --url https://tasks.example.com
+  subroutine connections add work --url https://subroutine.example.com
 
 It asks for the token, reaches the instance to check both, and writes
 nothing until they work. The name - 'work' here - is yours, and it

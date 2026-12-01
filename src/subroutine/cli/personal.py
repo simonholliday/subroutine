@@ -2826,7 +2826,7 @@ def _connection_named (
 			f"Say where {wanted!r} is.",
 			hint=(
 				f"For example: subroutine connections add {wanted} --url "
-				"https://tasks.example.com"
+				"https://subroutine.example.com"
 			),
 		)
 
@@ -8980,7 +8980,7 @@ def _register_projects (app: typer.Typer, program: Program) -> None:
 
 		  subroutine project create web "Website redesign"
 
-		  subroutine project create service-marketing "Marketing site" --parent web
+		  subroutine project create ops "The servers behind the website" --parent web
 
 		The key is how this project is addressed here - in '+web' when you capture a line,
 		and in its web address. Letters and digits, starting with a letter, hyphens inside
@@ -9068,7 +9068,7 @@ def _register_projects (app: typer.Typer, program: Program) -> None:
 
 		Examples:
 
-		  subroutine project rename ST SR
+		  subroutine project rename web website
 
 		The old name stops working, and nothing is left pointing at it. That is deliberate:
 		a name you retired should be retired. Nothing already recorded moves - every item keeps
@@ -9090,7 +9090,7 @@ def _register_projects (app: typer.Typer, program: Program) -> None:
 
 		Examples:
 
-		  subroutine project share secret carrieanne
+		  subroutine project share ops carrieanne
 
 		This grants sight and nothing else - what they may do in the project is still their
 		role in the workspace, so they have to be in it already.
@@ -9115,7 +9115,7 @@ def _register_projects (app: typer.Typer, program: Program) -> None:
 
 		Examples:
 
-		  subroutine project unshare secret carrieanne
+		  subroutine project unshare ops carrieanne
 
 		You may always remove yourself; removing anybody else is for whoever may share it. The
 		owner cannot be removed while they can act, and neither can the last person who can see
@@ -9133,7 +9133,7 @@ def _register_projects (app: typer.Typer, program: Program) -> None:
 
 		Examples:
 
-		  subroutine project sharing secret
+		  subroutine project sharing ops
 
 		A public project usually shows just its owner. That is not a mistake - it says who
 		would still see it if somebody made it private, which is what anybody about to do
@@ -10669,7 +10669,7 @@ def _register_workspace (app: typer.Typer, program: Program) -> None:
 
 		Examples:
 
-		  subroutine workspace rename si projects
+		  subroutine workspace rename metacortex metacortex-hq
 
 		Nothing inside moves - every item keeps its number and everything stays joined to what
 		it was joined to. What stops working is anything that wrote the old name down.
@@ -10707,7 +10707,7 @@ def _register_workspace (app: typer.Typer, program: Program) -> None:
 
 		Examples:
 
-		  subroutine workspace update projects --title Projects
+		  subroutine workspace update metacortex --title MetaCortex
 
 		  subroutine workspace update metacortex --timezone Europe/London
 
@@ -10739,7 +10739,7 @@ def _register_workspace (app: typer.Typer, program: Program) -> None:
 
 		Examples:
 
-		  subroutine workspace settings projects
+		  subroutine workspace settings metacortex
 
 		What is set here is what every project in the workspace shows unless it says
 		otherwise. Change one with 'subroutine workspace update'.
@@ -11025,9 +11025,9 @@ def register (
 
 		  subroutine agenda saturday --days 2
 
-		  subroutine -w work agenda
+		  subroutine -w personal agenda
 
-		  subroutine -w work agenda --project web
+		  subroutine -w metacortex agenda --project web
 
 		A named day is shown as it stands now, so anything already late appears under
 		Overdue whether or not it was late on that day.
@@ -12042,7 +12042,7 @@ def register (
 	def connections_add (
 		name: str = typer.Argument("", help="What to call it here, as in 'work'."),
 		url: str = typer.Option(
-			"", "--url", help="Where that instance is, as in https://tasks.example.com."
+			"", "--url", help="Where that instance is, as in https://subroutine.example.com."
 		),
 		token_env: str = typer.Option(
 			"",
@@ -12094,7 +12094,7 @@ def register (
 			stop(
 				"Say what to call it.",
 				"For example: subroutine connections add work --url "
-				"https://tasks.example.com",
+				"https://subroutine.example.com",
 			)
 
 		wanted, address, roster = _connection_named(program, resolved, name, url)

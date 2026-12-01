@@ -87,7 +87,7 @@ KNOWN_KEYS = frozenset(
 )
 
 #: Schemes a connection may use. Anything else is a mistake worth naming — a ``url`` of
-#: ``tasks.example.com`` with no scheme parses as a *path* and would otherwise be attempted
+#: ``subroutine.example.com`` with no scheme parses as a *path* and would otherwise be attempted
 #: and fail with something about a relative URL.
 SCHEMES = frozenset({"http", "https"})
 
@@ -396,7 +396,7 @@ def _valid_name (name: str) -> str:
 		f"connections.{name}",
 		f"{name!r} cannot be a connection name. A name starts with a letter and uses "
 		"letters, numbers, hyphens and underscores - it becomes the first part of an "
-		"address, as in 'work/acme/42'.",
+		"address, as in 'work/metacortex/42'.",
 	)
 
 
@@ -424,7 +424,7 @@ def check_name (name: str) -> str:
 		f"{name!r} cannot be a connection name.",
 		code="invalid_field_value",
 		hint="A name starts with a letter and uses letters, numbers, hyphens and "
-		"underscores. It becomes the first part of an address, as in 'work/acme/42'.",
+		"underscores. It becomes the first part of an address, as in 'work/metacortex/42'.",
 	)
 
 
@@ -440,7 +440,7 @@ def check_url (value: str) -> str:
 		f"{value!r} is not an address this can reach.",
 		code="invalid_field_value",
 		hint="It needs a scheme and a host, and any port a number up to 65535, as in "
-		"'https://tasks.example.com'.",
+		"'https://subroutine.example.com'.",
 	)
 
 
@@ -497,7 +497,7 @@ def _connection (name: str, table: dict[str, typing.Any]) -> Connection:
 		raise _refusal(
 			f"connections.{name}.url",
 			f"{name!r} needs a url saying where that instance is, as in "
-			"'url = \"https://tasks.example.com\"'.",
+			"'url = \"https://subroutine.example.com\"'.",
 		)
 
 	return Connection(
@@ -522,7 +522,7 @@ def _url (name: str, value: typing.Any) -> str | None:
 	if not isinstance(value, str) or not value.strip():
 		raise _refusal(
 			f"connections.{name}.url",
-			"A url is text, as in 'url = \"https://tasks.example.com\"'.",
+			"A url is text, as in 'url = \"https://subroutine.example.com\"'.",
 		)
 
 	text = _trimmed_url(value)
@@ -531,7 +531,7 @@ def _url (name: str, value: typing.Any) -> str | None:
 		raise _refusal(
 			f"connections.{name}.url",
 			f"{value!r} is not an address this can reach. It needs a scheme and a host, as "
-			"in 'https://tasks.example.com'.",
+			"in 'https://subroutine.example.com'.",
 		)
 
 	return text

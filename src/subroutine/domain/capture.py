@@ -646,8 +646,8 @@ def explain (unparsed: typing.Sequence[str]) -> str | None:
 	# **Three things ended up here and there were two buckets** (`#929`), and there are more of
 	# both now, below. A `+` nobody could parse, a repeat phrased in a way the grammar does not
 	# know, **and a time that was read and deliberately given back** — which was being reported as a failed repeat, so
-	# `explain capture`'s own worked example, `Email Bob re: 3pm`, answered *"not a repeat this
-	# understands"* about a string nobody offered as one.
+	# `explain capture`'s own worked example, `Email Carrie-Anne re: 3pm`, answered *"not a repeat
+	# this understands"* about a string nobody offered as one.
 	#
 	# Sorted by asking `_EVERY`, which is the pattern that put the repeat here in the first
 	# place, rather than by a second description of what a repeat looks like.

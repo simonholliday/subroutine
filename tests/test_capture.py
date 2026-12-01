@@ -249,14 +249,14 @@ def test_a_time_given_back_is_not_reported_as_a_failed_repeat () -> None:
 
 	A ``+`` nobody could parse, a repeat phrased in a way the grammar does not know, **and a
 	time this module read and deliberately gave back** — the third being reported as the
-	second. So ``Email Bob re: 3pm``, which is ``explain capture``'s own worked example and
-	whose documented point is that none of it is grammar, answered *"not a repeat this
+	second. So ``Email Carrie-Anne re: 3pm``, which is ``explain capture``'s own worked example
+	and whose documented point is that none of it is grammar, answered *"not a repeat this
 	understands"*.
 	"""
 
-	timed = _parse("Email Bob re: 3pm")
+	timed = _parse("Email Carrie-Anne re: 3pm")
 
-	assert timed.title == "Email Bob re: 3pm", "rule 1: the words are untouched"
+	assert timed.title == "Email Carrie-Anne re: 3pm", "rule 1: the words are untouched"
 	assert timed.unparsed == ("3pm",)
 
 	about_a_time = subroutine.domain.capture.explain(timed.unparsed)

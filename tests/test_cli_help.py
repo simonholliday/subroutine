@@ -33,6 +33,15 @@ import subroutine.db.seed
 import subroutine.domain.filtering
 import subroutine.domain.milestones
 
+#: **Decision `#3728`'s retired names** (`SR#5348`, `SR#5541`): every example is set at MetaCortex,
+#: with the film's cast, and these are the names the program had written instead - a workspace, a
+#: person, two of the film's characters by their parts rather than their actors, an agent and a
+#: project the help invented, and an address. ``secret`` was retired too and cannot be here, being
+#: an ordinary word; the allow-list on every example line below is what holds it.
+RETIRED = re.compile(
+	r"\b(?:acme|sam|morpheus|thomas|scout|service-marketing)\b|tasks\.example\.com", re.I
+)
+
 #: What may never appear in a published help string, and why each one matters.
 #:
 #: ``'ls'`` is the subtle one. It is a *hidden* synonym for ``list`` (§12.2a) — deliberately
@@ -44,20 +53,20 @@ FORBIDDEN = {
 	"a reference to docs/design.md, which is not published": re.compile(r"SPEC\.md|design\.md"),
 	"a specification section sign": re.compile(r"§"),
 	"the hidden synonym 'ls' rather than 'list'": re.compile(r"'ls'"),
-	# **Decision `#3728`'s retired names** (`SR#5348`): every example is set at MetaCortex, with
-	# the film's cast, and the help still wrote ``acme`` and ``sam`` after the pages did not.
-	"a name decision #3728 retired, 'acme' or 'sam'": re.compile(r"\b(?:acme|sam)\b", re.I),
+	"a name decision #3728 retired": RETIRED,
 }
 
 
 def test_a_retired_example_name_is_caught_and_a_word_holding_one_is_not () -> None:
-	"""`SR#5348`: the pattern above, fed help that names a retired workspace and an agent."""
+	"""`SR#5348`, `SR#5541`: the pattern above, fed each kind of name it retires."""
 
-	retired = FORBIDDEN["a name decision #3728 retired, 'acme' or 'sam'"]
-
-	assert retired.search("subroutine user list --workspace acme")
-	assert retired.search("subroutine user create Sam --superuser")
-	assert not retired.search("the same sample, from Acmeville")
+	assert RETIRED.search("subroutine user list --workspace acme")
+	assert RETIRED.search("subroutine user create Sam --superuser")
+	assert RETIRED.search("subroutine agent create scout --project web")
+	assert RETIRED.search("subroutine project create service-marketing --parent web")
+	assert RETIRED.search("assigned to Morpheus, then to thomas")
+	assert RETIRED.search("as in https://tasks.example.com")
+	assert not RETIRED.search("the same sample, from Acmeville, at subroutine.example.com")
 
 
 def _commands () -> typing.Iterator[tuple[str, typing.Any]]:
@@ -239,8 +248,12 @@ NAMES_A_COMMAND = re.compile(r"(?<![./\w])subroutine((?: [a-z][a-z-]*)+)")
 NAMES_AT_LEAST = 400
 
 
-def _strings_in (source: str) -> typing.Iterator[tuple[int, str]]:
+def _strings_in (source: str, *, shown: bool = False) -> typing.Iterator[tuple[int, str]]:
 	"""Yield every string literal in a module, with the line it starts on.
+
+	``shown`` leaves out a string standing alone as a statement - a docstring, or a note under
+	an assignment - which nobody running the program reads (`SR#5541`). A command's docstring is
+	its help, and :func:`_commands` reads that off the command instead.
 
 	**An f-string is joined with a null**, not with a space, so an interpolation ends a run of
 	words rather than silently welding the two sides together. ``'subroutine doc move {ref}
@@ -259,8 +272,14 @@ def _strings_in (source: str) -> typing.Iterator[tuple[int, str]]:
 		if isinstance(node, ast.JoinedStr)
 		for part in node.values
 	}
+	alone = (
+		{id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)} if shown else set()
+	)
 
 	for node in ast.walk(tree):
+		if id(node) in alone:
+			continue
+
 		if isinstance(node, ast.JoinedStr):
 			# `ast.Constant.value` is typed as anything a literal can hold; inside an f-string
 			# a literal part is always text, and mypy has no way to know that.
@@ -1559,3 +1578,272 @@ def test_list_help_shows_how_to_narrow_by_status_category () -> None:
 		assert field is not None and operator in field.operators, (
 			f"list --help offers '{name}.{operator}=', which a {kind} listing does not accept"
 		)
+
+
+#: How many strings the scan below reads under ``src`` before its silence means anything - 16,643
+#: when it was written, so a scan that has stopped reading fails rather than passing.
+SHOWN_AT_LEAST = 15_000
+
+
+def _shown_texts (root: pathlib.Path) -> list[tuple[str, str]]:
+	"""Return every text the program shows that is written under ``root``, with where it is.
+
+	**Three sources** (`SR#5541`, L-5 of the cold review of 2026-11-30): every command's help,
+	every ``explain`` topic, and every string literal under ``root`` that is not a docstring -
+	hints, refusals and what the instance publishes, which the help walk alone never reached.
+	"""
+
+	found = [
+		(f"'{path}' {where}", text)
+		for path, command in _commands()
+		for where, text in _texts(command)
+	]
+	found.extend(
+		(f"explain {topic.name}", topic.body) for topic in subroutine.cli.topics.TOPICS
+	)
+
+	for module in sorted(root.rglob("*.py")):
+		found.extend(
+			(f"{module.relative_to(root)}:{line}", text)
+			for line, text in _strings_in(module.read_text(encoding="utf-8"), shown=True)
+		)
+
+	return found
+
+
+def _retired (texts: typing.Iterable[tuple[str, str]]) -> list[str]:
+	"""Return each retired name in ``texts``, with where it was written."""
+
+	return [
+		f"{where}: {text[max(found.start() - 40, 0):found.end() + 40]!r}"
+		for where, text in texts
+		if (found := RETIRED.search(text)) is not None
+	]
+
+
+def test_nothing_the_program_shows_names_a_retired_example () -> None:
+	"""`SR#5541`: the guard of `SR#5348` read the help alone, and about thirty examples elsewhere
+	were outside the film's cast - ``tasks.example.com`` in six hints, ``work/acme/42`` in two
+	refusals, ``@alice`` in what ``/v1/meta`` publishes."""
+
+	texts = _shown_texts(SOURCE)
+
+	assert len(texts) >= SHOWN_AT_LEAST, f"only {len(texts)} texts were read"
+
+	offenders = _retired(texts)
+
+	assert not offenders, "retired example names:\n  " + "\n  ".join(offenders)
+
+
+def test_that_scan_reads_a_hint_and_passes_over_a_docstring (tmp_path: pathlib.Path) -> None:
+	"""Fed through its own entry point (`#405`): a refusal naming ``acme`` is found, and the same
+	word in a docstring and in a note under an assignment, which nobody running it reads, is not."""
+
+	(tmp_path / "hints.py").write_text(
+		'"""How to reach work/acme/42."""\n\n'
+		"ADDRESS = 'work/metacortex/42'\n"
+		'"""Not work/acme/42, which is retired."""\n\n\n'
+		"def refuse (name):\n"
+		'\t"""Refuse a name like acme."""\n\n'
+		"\treturn f\"Try 'acme' rather than {name}.\"\n",
+		encoding="utf-8",
+	)
+
+	found = [one for one in _retired(_shown_texts(tmp_path)) if one.startswith("hints.py")]
+
+	assert found == ["hints.py:10: \"Try 'acme' rather than \\x00.\""], found
+
+
+#: The names decision `#3728` gives an example, by what each names. **An agent is ``claude``, or
+#: named after the project it works on**, which #5515 kept.
+WORKSPACES = frozenset({"metacortex", "personal"})
+PROJECTS = frozenset({"web", "ops"})
+PEOPLE = frozenset({"laurence", "keanu", "carrieanne", "hugo", "gloria", "me"})
+AGENTS = frozenset({"claude"}) | PROJECTS
+
+#: Every parameter an example fills that names a workspace, a project or an account, keyed by the
+#: command it is on (`SR#5541`). **Keyed on the pair rather than on a parameter's name**, which is
+#: what keeps a saved view's ``key`` and a rename's new name out of it.
+NAMED: dict[tuple[str, str], frozenset[str]] = {
+	("subroutine", "workspace"): WORKSPACES,
+	**{
+		(f"subroutine {command}", "workspace"): WORKSPACES
+		for command in (
+			"agent create", "mcp", "token create", "user add", "user create", "user list",
+			"user role",
+		)
+	},
+	**{
+		(f"subroutine workspace {command}", "slug"): WORKSPACES
+		for command in ("create", "delete", "rename", "restore", "settings", "update")
+	},
+	("subroutine use", "where"): WORKSPACES,
+	**{
+		(f"subroutine {command}", "project"): PROJECTS
+		for command in (
+			"agenda", "agent create", "calendar create", "list", "search", "token create", "use",
+		)
+	},
+	("subroutine agent create", "write"): PROJECTS,
+	**{
+		(f"subroutine project {command}", "key"): PROJECTS
+		for command in (
+			"create", "move", "prioritise", "rename", "settings", "share", "sharing", "unshare",
+			"update",
+		)
+	},
+	("subroutine project create", "parent"): PROJECTS,
+	("subroutine project move", "under"): PROJECTS,
+	("subroutine agent create", "name"): AGENTS,
+	("subroutine token create", "service_account"): AGENTS,
+	("subroutine user transfer", "username"): AGENTS,
+	**{
+		(f"subroutine {command}", parameter): PEOPLE | AGENTS
+		for command, parameter in (
+			("changes", "by"), ("journal", "by"), ("list", "assignee"), ("list", "claimed_by"),
+			("update", "assignee"),
+		)
+	},
+	**{
+		(f"subroutine {command}", "username"): PEOPLE
+		for command in (
+			"login link", "login revoke", "project share", "project unshare", "token create",
+			"user add", "user create", "user deactivate", "user reactivate", "user remove",
+			"user role",
+		)
+	},
+	("subroutine user transfer", "to"): PEOPLE,
+}
+
+#: A parameter whose name usually names one of those, and on this command does not - each with
+#: what it names instead. **Deleting an entry is what closes it**, and a stale one fails below.
+NOT_NAMED: dict[tuple[str, str], str] = {
+	("subroutine view edit", "key"): "a saved view's own key, which decision #3728 does not set",
+	("subroutine view forget", "key"): "a saved view's own key",
+	("subroutine view run", "key"): "a saved view's own key",
+	("subroutine db copy", "to"): "a database's address",
+	("subroutine project rename", "to"): "the new key a rename gives, new by definition",
+	("subroutine workspace rename", "to"): "the new short name a rename gives",
+	("subroutine move", "under"): "an item's number",
+	("subroutine connections add", "name"): "a connection's name on this machine",
+	("subroutine instance update", "name"): "the installation's own name",
+}
+
+#: The parameter names that name a workspace, a project or an account somewhere, so a pair the
+#: two registers above do not hold is a question rather than a pass.
+NAMING = frozenset(
+	{
+		"workspace", "slug", "where", "project", "write", "key", "parent", "under", "name",
+		"service_account", "username", "to", "by", "assignee", "claimed_by",
+	}
+)
+
+
+def _filled (line: str) -> typing.Iterator[tuple[str, str, str]]:
+	"""Yield each value an example line gives a parameter, with the command it is on.
+
+	**Parsed the way click parses it**, a command at a time, so a global option before the
+	subcommand is the root's and a value is never read as a word. A multiple option yields each of
+	its values, and a value the help writes as an address yields its last segment, which is what
+	names the place: ``work/metacortex`` is the workspace ``metacortex``, and ``web/ops`` the
+	project ``ops``.
+	"""
+
+	# Typed loosely for :func:`_commands`'s reason: Typer's command classes are its own click's.
+	node: typing.Any = typer.main.get_command(subroutine.cli.main.app)
+	path = "subroutine"
+	words = shlex.split(line)[1:]
+	context = node.make_context(path, words, resilient_parsing=True)
+
+	while True:
+		for parameter, value in context.params.items():
+			for one in value if isinstance(value, (list, tuple)) else (value,):
+				if isinstance(one, str) and one and not one.startswith("\x00"):
+					yield path, parameter, one.rsplit("/", 1)[-1]
+
+		rest = [*getattr(context, "_protected_args", ()), *context.args]
+
+		if not rest or not hasattr(node, "list_commands"):
+			return
+
+		child = node.get_command(context, rest[0])
+
+		if child is None:
+			return
+
+		node, path = child, f"{path} {rest[0]}"
+		context = child.make_context(rest[0], rest[1:], parent=context, resilient_parsing=True)
+
+
+def _misnamed (
+	lines: typing.Iterable[tuple[str, str]],
+	named: typing.Mapping[tuple[str, str], frozenset[str]] = NAMED,
+	not_named: typing.Mapping[tuple[str, str], str] = NOT_NAMED,
+) -> list[str]:
+	"""Return each example value outside decision `#3728`'s names, or on a pair nobody classified."""
+
+	faults = []
+
+	for where, line in lines:
+		for command, parameter, value in _filled(line):
+			allowed = named.get((command, parameter))
+
+			if allowed is not None and value not in allowed:
+				faults.append(f"{where}: {line!r} names {value!r} as {parameter}")
+
+			elif allowed is None and parameter in NAMING and (command, parameter) not in not_named:
+				faults.append(
+					f"{where}: {line!r} fills {parameter} on {command!r}, which neither "
+					"register classifies"
+				)
+
+	return faults
+
+
+def test_every_example_names_the_film_s_cast () -> None:
+	"""`SR#5541`: every example line, of every command's help and every topic, names a workspace,
+	a project and an account from decision `#3728` - the only check that finds a name nobody had
+	thought to retire, as ``si``, ``projects``, ``ST``, ``ui`` and ``work`` were."""
+
+	faults = _misnamed(_lines_a_reader_would_type())
+
+	assert not faults, "examples outside the cast:\n  " + "\n  ".join(faults)
+
+
+def test_no_register_entry_outlives_every_example_that_needed_it () -> None:
+	"""Each pair in either register is filled by some example line, or it is stale."""
+
+	filled = {
+		(command, parameter)
+		for _where, line in _lines_a_reader_would_type()
+		for command, parameter, _value in _filled(line)
+	}
+	stale = sorted({*NAMED, *NOT_NAMED} - filled)
+
+	assert not stale, f"no example fills these any more: {stale}"
+
+
+def test_the_example_check_finds_a_name_outside_the_cast () -> None:
+	"""Fed through its own entry point (`#405`): each shape the review found is refused, a line
+	in the cast passes, and an unclassified pair is a question rather than a pass."""
+
+	lines = [
+		("a", "subroutine -w work agenda --project web"),
+		("b", "subroutine project share secret carrieanne"),
+		("c", "subroutine agent create scout --project web --project ui"),
+		("d", "subroutine user add si --workspace metacortex"),
+		("e", "subroutine use work/metacortex --project web/ops"),
+		("f", "subroutine view run my-bugs"),
+	]
+
+	assert _misnamed(lines) == [
+		"a: 'subroutine -w work agenda --project web' names 'work' as workspace",
+		"b: 'subroutine project share secret carrieanne' names 'secret' as key",
+		"c: 'subroutine agent create scout --project web --project ui' names 'ui' as project",
+		"c: 'subroutine agent create scout --project web --project ui' names 'scout' as name",
+		"d: 'subroutine user add si --workspace metacortex' names 'si' as username",
+	]
+	assert _misnamed(lines[5:], not_named={}) == [
+		"f: 'subroutine view run my-bugs' fills key on 'subroutine view run', which neither "
+		"register classifies"
+	]

@@ -3178,9 +3178,9 @@ def agent_create (
 
 	  subroutine agent create claude --profile worker --project web
 
-	  subroutine agent create scout --profile collaborator --project web --project ops --write web
+	  subroutine agent create web --profile collaborator --project web --project ops --write web
 
-	  subroutine agent create reporter --profile observer --expires now+30d
+	  subroutine agent create claude --profile observer --expires now+30d
 
 	  subroutine agent create web --workspace metacortex --project web
 
@@ -3252,7 +3252,7 @@ def agent_create (
 	if not wanted:
 		_stop(
 			"Say what to call the agent.",
-			"For example: subroutine agent create claude --project WEB",
+			"For example: subroutine agent create claude --project web",
 		)
 
 	# **Two hand-overs are two decisions** (`#3286`). The machine's agent and one directory's
@@ -3753,7 +3753,7 @@ def calendar_create (
 
 	  subroutine calendar create "My work"
 
-	  subroutine calendar create "The web rebuild" --project ui
+	  subroutine calendar create "The web rebuild" --project web
 
 	  subroutine calendar create "Just mine" --mine --type bug
 
