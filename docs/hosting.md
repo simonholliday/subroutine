@@ -158,7 +158,7 @@ came from rather than guessing:
   …
   database_url                    postgresql+psycopg:///subroutine  [/var/lib/subroutine/config/subroutine/config.toml]
   default_page_size               50  [default]
-  public_url                      https://tasks.example.com  [/var/lib/subroutine/config/subroutine/config.toml]
+  public_url                      https://subroutine.example.com  [/var/lib/subroutine/config/subroutine/config.toml]
   secret_key                      (set)  [/var/lib/subroutine/config/subroutine/config.toml]
   …
 ```
@@ -575,7 +575,7 @@ and the refusal never fires, because the bind is `127.0.0.1` - the default. Set 
 the address the proxy serves, which is what clients and agents are told to come back to:
 
 ```toml
-public_url = "https://tasks.example.com"
+public_url = "https://subroutine.example.com"
 ```
 
 **Bind publicly with `public_url` set to an `https://` address.** For the case where TLS is
@@ -584,8 +584,8 @@ satisfied by the `https://` scheme, so this is you taking responsibility rather 
 program verifying anything. A wrong scheme is caught:
 
 ```console
-$ subroutine serve --host 0.0.0.0     # with public_url = "http://tasks.example.com"
-  Refusing to listen on 0.0.0.0 without TLS: public_url is set to 'http://tasks.example.com', which is not an https:// address.
+$ subroutine serve --host 0.0.0.0     # with public_url = "http://subroutine.example.com"
+  Refusing to listen on 0.0.0.0 without TLS: public_url is set to 'http://subroutine.example.com', which is not an https:// address.
   Point public_url at the https:// address your proxy serves this on, or pass --insecure if this network is genuinely trusted.
 ```
 
@@ -661,7 +661,7 @@ network. Bind wider and say where the proxy serves it, both in `config.toml`:
 
 ```toml
 host = "0.0.0.0"
-public_url = "https://tasks.example.com"
+public_url = "https://subroutine.example.com"
 ```
 
 That is the second of the three ways past the TLS refusal above, and it needs **no flag**: the
@@ -727,10 +727,10 @@ nginx:
 ```nginx
 server {
     listen 443 ssl;
-    server_name tasks.example.com;
+    server_name subroutine.example.com;
 
-    ssl_certificate     /etc/letsencrypt/live/tasks.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/tasks.example.com/privkey.pem;
+    ssl_certificate     /etc/letsencrypt/live/subroutine.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/subroutine.example.com/privkey.pem;
 
     # Tell the browser never to come back over plain HTTP. Subroutine issues session
     # cookies and refuses to serve publicly without TLS, so the one gap left is a first
@@ -749,7 +749,7 @@ server {
 Caddy, which gets you a certificate on its own:
 
 ```caddy
-tasks.example.com {
+subroutine.example.com {
     reverse_proxy 127.0.0.1:8471
 }
 ```
@@ -1106,7 +1106,7 @@ nothing a profile can express that you could not have typed.
     XDG_CONFIG_HOME=/var/lib/subroutine/config \
     XDG_DATA_HOME=/var/lib/subroutine/data \
     XDG_STATE_HOME=/var/lib/subroutine/state \
-    /opt/subroutine/bin/subroutine agent create sam --profile collaborator --project sr --project web --write web
+    /opt/subroutine/bin/subroutine agent create web --profile collaborator --project web --project ops --write web
 ```
 
 **The refusals are the point.** A combination that means two things at once is turned down
@@ -1162,11 +1162,11 @@ What that buys, checked against a running instance:
 
 ```console
 $ curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" \
-    https://tasks.example.com/v1/tasks
+    https://subroutine.example.com/v1/tasks
   200
 
 $ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-    -d '{"title":"nope"}' https://tasks.example.com/v1/tasks
+    -d '{"title":"nope"}' https://subroutine.example.com/v1/tasks
   403  This needs the 'task:write' permission. Your role allows it, but the token
        you used is scoped to a narrower set.
 ```
@@ -1187,7 +1187,7 @@ reach at all:
     XDG_CONFIG_HOME=/var/lib/subroutine/config \
     XDG_DATA_HOME=/var/lib/subroutine/data \
     XDG_STATE_HOME=/var/lib/subroutine/state \
-    /opt/subroutine/bin/subroutine token create --service-account web --workspace projects --project web
+    /opt/subroutine/bin/subroutine token create --service-account web --workspace metacortex --project web
   Created service account web, with the contributor role.
   This credential may do everything its owner can do; in projects only; projects web.
   Each of its projects includes anything filed underneath it.
@@ -1250,7 +1250,7 @@ different one:
 
 ```toml
 [connections.work]
-url = "https://tasks.example.com"
+url = "https://subroutine.example.com"
 agent_when = "SOME_OTHER_EDITOR"
 ```
 
@@ -1486,7 +1486,7 @@ token.
 workspace:**
 
 ```
-https://subroutine.example.com/mcp?workspace=projects
+https://subroutine.example.com/mcp?workspace=metacortex
 ```
 
 **This is yours to get right rather than theirs.** Without it, an agent whose token reaches
@@ -1688,7 +1688,7 @@ because there is no downgrade and a partial read is worse than a clear failure.
 An agent can take one before attempting something bulk:
 
 ```console
-$ curl -s -X POST -H "Authorization: Bearer $TOKEN" https://tasks.example.com/v1/admin/backups
+$ curl -s -X POST -H "Authorization: Bearer $TOKEN" https://subroutine.example.com/v1/admin/backups
   {"name":"subroutine-…-d5d0458f5ad5.dump","schema_head":"d5d0458f5ad5","size_bytes":61311,…}
 ```
 

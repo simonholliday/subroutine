@@ -142,7 +142,7 @@ def test_the_hosting_page_quotes_the_bind_refusal_as_it_is_actually_worded (
 	for line in refusal("--host", "0.0.0.0").splitlines():
 		assert line.strip() in page, f"docs/hosting.md no longer quotes: {line.strip()!r}"
 
-	monkeypatch.setenv("SUBROUTINE_PUBLIC_URL", "http://tasks.example.com")
+	monkeypatch.setenv("SUBROUTINE_PUBLIC_URL", "http://subroutine.example.com")
 
 	for line in refusal("--host", "0.0.0.0").splitlines():
 		assert line.strip() in page, f"docs/hosting.md no longer quotes: {line.strip()!r}"
@@ -761,7 +761,7 @@ _A_KEY_FOLLOWS = re.compile(r"(?:\+|--project\s+|--write\s+)([A-Za-z][\w-]*)")
 #: and those were three of the lines `#521` was filed for. It is small and closed because these
 #: pages use three example keys between them, and
 #: :func:`test_every_example_key_is_one_the_pages_still_use` fails when one stops being used.
-KEYS_IN_EXAMPLES = frozenset({"web", "sr", "other"})
+KEYS_IN_EXAMPLES = frozenset({"web", "ops", "other"})
 
 
 def test_no_published_page_writes_a_project_key_in_capitals () -> None:
@@ -3558,3 +3558,62 @@ def test_what_help_prints_carries_no_em_dash () -> None:
 	]
 
 	assert not offenders, "the help prints an em dash: " + ", ".join(offenders)
+
+
+#: The pages a stranger reads, held to decision `#3728`'s examples (`SR#3729`). ``docs/design.md``
+#: is out because it is frozen (`#945`), and the changelog's released sections are history. **The
+#: skills join with `SR#5546`**, which moves them: a change under ``plugins/`` moves the manifests,
+#: and lands last.
+EXAMPLE_PAGES = (
+	README,
+	ROOT / "CONTRIBUTING.md",
+	ROOT / "SECURITY.md",
+	HOSTING,
+	CONNECTING,
+	ROOT / "docs" / "errors.md",
+	ROOT / "docs" / "permissions.md",
+)
+
+#: This repository's own workspace written as an example's, which no retired-name pattern holds
+#: because ``projects`` is an ordinary word everywhere else on these pages.
+OUR_WORKSPACE = re.compile(r"\bworkspace[= ]projects\b")
+
+
+def _outside_the_cast (pages: typing.Iterable[pathlib.Path]) -> list[str]:
+	"""Return each line of ``pages`` that sets an example outside decision `#3728`'s names."""
+
+	return [
+		f"{page.name}:{number}: {line.strip()}"
+		for page in pages
+		for number, line in enumerate(page.read_text(encoding="utf-8").splitlines(), start=1)
+		if test_cli_help.RETIRED.search(line) or OUR_WORKSPACE.search(line)
+	]
+
+
+def test_no_page_sets_an_example_outside_the_cast () -> None:
+	"""`SR#3729`: the connecting guide wrote ``acme`` eight times and both guides wrote this
+	repository's own workspace, ``?workspace=projects``; the hosting guide wrote
+	``tasks.example.com`` thirteen times and an agent called ``sam``. The program's half is held
+	in ``tests/test_cli_help.py``, by the same pattern."""
+
+	found = _outside_the_cast(EXAMPLE_PAGES)
+
+	assert not found, "examples outside the cast:\n  " + "\n  ".join(found)
+
+
+def test_that_scan_finds_a_retired_example_on_a_page (tmp_path: pathlib.Path) -> None:
+	"""Fed through its own entry point (`#405`): each shape it was written for, and a line in the
+	cast that holds the same words inside others."""
+
+	page = tmp_path / "page.md"
+	page.write_text(
+		"https://subroutine.example.com/mcp?workspace=projects\n"
+		"Reached Acme Ltd as jo, in acme.\n"
+		"public_url = \"https://tasks.example.com\"\n"
+		"The same sample of projects, in metacortex, at subroutine.example.com.\n",
+		encoding="utf-8",
+	)
+
+	assert [one.split(": ", 1)[0] for one in _outside_the_cast([page])] == [
+		"page.md:1", "page.md:2", "page.md:3",
+	]

@@ -248,7 +248,7 @@ Install the program here, then add the server as a *connection*:
 $ uv tool install subroutine    # or: pipx install subroutine
 $ subroutine connections add work --url https://subroutine.example.com
 Token for work:
-Reached Acme Ltd as jo, in acme.
+Reached workshop as jo, in metacortex.
 Added work to …/config.toml
 Its token is in …/credentials.toml, readable only by you.
 ```
@@ -267,11 +267,11 @@ instance.
 ```console
 $ subroutine list
   Local
-              #1  Pay the gas bill
+                    #1  Pay the gas bill
 
   work
-    work/acme/#1  Fix the deploy script
-        A bare number means local/projects. 'subroutine use' to change it.
+    work/metacortex/#1  Fix the deploy script
+        A bare number means local/personal. 'subroutine use' to change it.
 
     Tip: subroutine show 1 - read one of them in full
 ```
@@ -402,11 +402,11 @@ asks somebody who may - an agent cannot.
 In the project's directory - the one you open Claude Code in:
 
 ```console
-$ subroutine agent create web --workspace acme --here
+$ subroutine agent create web --workspace metacortex --here
 Added .claude/settings.local.json to …/web/.gitignore, so git keeps the credential out of the repository. Commit that.
 Created service account web, with the contributor role.
 
-Checked, by presenting it: web (agent), in acme (comment:read, comment:write, project:read, task:read, task:write, workspace:read). This credential may do everything its owner can do.
+Checked, by presenting it: web (agent), in metacortex (comment:read, comment:write, project:read, task:read, task:write, workspace:read). This credential may do everything its owner can do.
 Account parent: jo.
 
 Written to …/web/.claude/settings.local.json as SUBROUTINE_TOKEN_LOCAL, readable only by your account on this machine.
@@ -533,7 +533,7 @@ who the agent is in every project you have not set up this way.
 ### If somebody else makes the agent
 
 Without `instance:user_create`, ask whoever runs the instance to run `subroutine agent create web
---workspace acme` - without `--here`, since the credential has to travel - and to send you what it
+--workspace metacortex` - without `--here`, since the credential has to travel - and to send you what it
 prints. Then do by hand what `--here` does, in the project's directory:
 
 1. **Make the repository ignore the file.** Add `.claude/settings.local.json` to its `.gitignore`
@@ -575,7 +575,7 @@ Then check it as above.
 
 **It answers to whoever made it**, which the *Account parent* line in what they sent you names,
 and it works in a workspace only while that person is a member of it too. So if they are not in
-`acme`, it does nothing there until they hand it to you: `subroutine user transfer web --to <you>`
+`metacortex`, it does nothing there until they hand it to you: `subroutine user transfer web --to <you>`
 - only a person who may make accounts can run that.
 
 ### A checkout more than one machine opens
@@ -638,7 +638,7 @@ yourself. In `~/.claude/settings.json`:
   "pluginConfigs": {
     "subroutine-remote@subroutine": {
       "options": {
-        "url": "https://subroutine.example.com/mcp?workspace=projects",
+        "url": "https://subroutine.example.com/mcp?workspace=metacortex",
         "token": "the token you were given"
       }
     }
@@ -681,7 +681,7 @@ pinned to one workspace needs nothing here, however many the instance holds - wh
 chooses, with `subroutine token create --workspace`. Otherwise put it on the end:
 
 ```
-https://subroutine.example.com/mcp?workspace=acme
+https://subroutine.example.com/mcp?workspace=metacortex
 ```
 
 Without it, the agent's first read comes back refused - *"This request could be about any of
@@ -697,7 +697,7 @@ answer says so. Put the project on the end as well and it becomes where things g
 else says:
 
 ```
-https://subroutine.example.com/mcp?workspace=acme&project=web
+https://subroutine.example.com/mcp?workspace=metacortex&project=web
 ```
 
 A project named in the line itself, as `+web`, still wins, and so does a checkout's own file
