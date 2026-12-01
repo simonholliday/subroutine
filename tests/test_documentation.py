@@ -3560,10 +3560,9 @@ def test_what_help_prints_carries_no_em_dash () -> None:
 	assert not offenders, "the help prints an em dash: " + ", ".join(offenders)
 
 
-#: The pages a stranger reads, held to decision `#3728`'s examples (`SR#3729`). ``docs/design.md``
-#: is out because it is frozen (`#945`), and the changelog's released sections are history. **The
-#: skills join with `SR#5546`**, which moves them: a change under ``plugins/`` moves the manifests,
-#: and lands last.
+#: The pages a stranger reads, held to decision `#3728`'s examples (`SR#3729`), with both skills
+#: and the remote plugin's settings (`SR#5546`). ``docs/design.md`` is out because it is frozen
+#: (`#945`), and the changelog's released sections are history.
 EXAMPLE_PAGES = (
 	README,
 	ROOT / "CONTRIBUTING.md",
@@ -3572,6 +3571,9 @@ EXAMPLE_PAGES = (
 	CONNECTING,
 	ROOT / "docs" / "errors.md",
 	ROOT / "docs" / "permissions.md",
+	ROOT / "plugins" / "subroutine" / "skills" / "subroutine" / "SKILL.md",
+	ROOT / "plugins" / "subroutine-remote" / "skills" / "subroutine" / "SKILL.md",
+	ROOT / "plugins" / "subroutine-remote" / ".claude-plugin" / "plugin.json",
 )
 
 #: This repository's own workspace written as an example's, which no retired-name pattern holds

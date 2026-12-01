@@ -65,8 +65,9 @@ The plugin starts Subroutine through `uvx`, so there are three causes: `uvx` is 
 `PATH` the editor passes down, because uv is not installed or not where the editor looks; it
 could not fetch the package; or `subroutine mcp` started and stopped, which the `Issue:` line
 quotes. **uv is the only thing to install** (https://docs.astral.sh/uv/getting-started/installation/),
-and the editor needs restarting afterwards so it sees the new `PATH`. `uvx subroutine init` then
-makes the instance, if this machine has none yet.
+and the editor needs restarting afterwards so it sees the new `PATH`. If this machine has no
+instance yet, the tools say so and give the command that makes one: `subroutine init`, run
+through `uvx` at the plugin's own version.
 
 **Running from a checkout or a virtualenv?** The plugin cannot point at it, since `uvx` takes
 the package by name, so `claude mcp add subroutine -- /path/to/subroutine mcp` reaches that copy
@@ -478,7 +479,7 @@ credential does not carry. Hard is not blocked.
 
 **Who it goes back to, in order:**
 
-1. **Whoever assigned it to you** — `subroutine_show` says *assigned by @jo*. Not when that is
+1. **Whoever assigned it to you** — `subroutine_show` says *assigned by @laurence*. Not when that is
    you, and not when it came to you as a question: that one you answer, or pass up.
 2. **Otherwise your account parent**, the account yours was created by, which
    `subroutine_whoami` names. Every agent answers to a person in the end, so a question always
@@ -486,7 +487,7 @@ credential does not carry. Hard is not blocked.
 3. **Whoever answers assigns it back to whoever asked.**
 
 ```
-subroutine_update(ref=42, status="needs_input", assignee="jo")
+subroutine_update(ref=42, status="needs_input", assignee="laurence")
 subroutine_comment(ref=42, body="Which way round should the flag read? Both work; the second
                                  matches the CLI, so I would pick it.")
 subroutine_claim(ref=42, release=true)
@@ -595,11 +596,11 @@ them.
 One line carries the detail:
 
 ```
-subroutine_add(text="Fix the deploy script by friday !4/2 ~2h #ops +web")
+subroutine_add(text="Fix the deploy script by friday !4/2 ~2h #release +web")
 ```
 
 `by friday` is a deadline, `!4/2` is importance and urgency out of five, `~2h` an estimate,
-`#ops` a tag, `+web` the project. Whatever it read is echoed back, so check that line — it is
+`#release` a tag, `+web` the project. Whatever it read is echoed back, so check that line — it is
 the only confirmation that `+web` was understood rather than left in the title.
 
 **The line is the title. Everything you know that the title cannot hold goes in

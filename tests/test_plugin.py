@@ -591,9 +591,14 @@ def test_the_bootstrap_is_pinned_to_the_series_that_was_released () -> None:
 			)
 
 
-#: The pages a reader is sent to, which ``scripts/release.py`` reads for a pinned ``uvx`` line.
+#: The pages a reader is sent to, which ``scripts/release.py`` reads for a pinned ``uvx`` line -
+#: and both skills (`SR#5546`), which carry none: the tools print the pinned command, and a pin
+#: written into a skill would go stale at the next minor with nothing at a release to move it.
 PUBLISHED_PAGES = (
-	ROOT / "README.md", ROOT / "CONTRIBUTING.md", *sorted((ROOT / "docs").glob("**/*.md"))
+	ROOT / "README.md",
+	ROOT / "CONTRIBUTING.md",
+	*sorted((ROOT / "docs").glob("**/*.md")),
+	*sorted((ROOT / "plugins").glob("*/skills/*/SKILL.md")),
 )
 
 

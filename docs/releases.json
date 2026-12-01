@@ -1,7 +1,7 @@
 {
   "plugins": {
-    "subroutine": "0.10.2",
-    "subroutine-remote": "0.10.2"
+    "subroutine": "0.10.3",
+    "subroutine-remote": "0.10.3"
   },
   "releases": [
     {
