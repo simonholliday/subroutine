@@ -1727,6 +1727,16 @@ def test_whose_work_offers_both_questions_and_sets_one_of_them (running: typing.
 			"/projects?view=list&assignee.is=unset",
 			".whose select", "one => one.value", "assignee.is:unset",
 		),
+		# **And a name the roster cannot offer** (`SR#5540`): somebody who has left, or a name typed
+		# into the address. The select read empty, so nothing said why the list was short.
+		(
+			"/projects?view=list&assignee=keanu",
+			".whose select", "one => one.value", "assignee:keanu",
+		),
+		(
+			"/projects?view=list&answers_to=keanu",
+			".whose select", "one => one.value", "answers_to:keanu",
+		),
 		# **`SR#2173`'s collapse, here rather than in a test of its own.** The property being
 		# driven is not *this control works*; it is that a **narrowing control reflects the
 		# address it was opened on**, which `SR#2199` showed is one property two controls had
@@ -7354,6 +7364,13 @@ def test_saving_a_task_keeps_an_assignee_its_roster_cannot_offer (running: typin
 	page.route(re.compile(rf".*/v1/tasks/{CARD['ref']}(\?.*)?$"), assigned)
 	page.goto(f"{OURS}/projects/{CARD['project_path']}/{CARD['ref']}")
 	page.wait_for_selector(".detail button.edit", timeout=10_000)
+
+	# **And the quick select beside the status holds them too** (`SR#5540`): it held no option at
+	# all, drawn as an empty box that read neither as keanu nor as *Nobody*.
+	assert page.input_value(".detail .doing label.assign:last-of-type select") == "keanu", (
+		"the quick select did not hold the assignee the roster cannot offer"
+	)
+
 	page.click(".detail button.edit")
 	page.wait_for_selector(".detail form.editing select[name=assignee]", timeout=10_000)
 

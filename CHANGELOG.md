@@ -119,6 +119,12 @@ upgrade involves.
   now, so every name gets the same refusal - and so does every id named as a new document's
   maintainer.
 
+- **The browser shows an assignee it cannot offer, wherever it asks who.** The detail pane's
+  quick *Assigned to* select, and the listing's *Whose work* filter opened on an address naming
+  them, showed an empty box for somebody who has left, somebody you cannot list, or a name typed
+  into the address, so neither said who the work was given to or why the list was short. Each
+  shows the name now, as the edit form already did.
+
 - **Each unexpected failure is logged once.** Every one was logged with its whole traceback twice -
   the program's record, then the server's *Exception in ASGI application* - so the log never ended
   on the warning that the database is behind its schema. `subroutine serve` drops the server's

@@ -13,7 +13,7 @@ import { addressOf } from "./address.js";
 import { accumulated, refusal } from "./answers.js";
 import { Facts, Prose } from "./chrome.js";
 import { completable } from "./dates.js";
-import { Editing } from "./forms.js";
+import { Editing, heldBeyond } from "./forms.js";
 import {
 	Held, blockersDone, followed, includedDone, opens, partsDone, withinAllowance,
 } from "./grouping.js";
@@ -127,6 +127,9 @@ export function Doing ({
 							<option value=${who.username} selected=${who.username === item.assignee}
 								>${who.label}</option>
 						`)}
+						${/* **And the one it holds that the roster cannot offer** (`SR#5540`), as the
+						     edit form draws them: otherwise the select holds no option at all. */ null}
+						${heldBeyond(item.assignee, members)}
 					</select>
 				</label>
 			`}

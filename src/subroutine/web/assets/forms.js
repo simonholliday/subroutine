@@ -212,16 +212,10 @@ export function Fields ({
 							selected=${held.assignee === one.username}>${one.label}</option>
 					`)}
 					${/* **The assignee it holds, where the roster cannot offer them**
-					     (`SR#5302`, M-14 of the cold review of 2026-11-11): somebody who has
-					     left the workspace, or a roster this reader cannot list. Without it
-					     the select took *Nobody*, and a save for any other reason unassigned
-					     them, saying nothing. By username alone, since the page cannot tell
-					     which of the two it is. */ null}
-					${held.assignee
-						&& !(members || []).some((one) => one.username === held.assignee)
-						? html`<option key=${held.assignee} value=${held.assignee}
-							selected=${true}>${held.assignee}</option>`
-						: null}
+					     (`SR#5302`, M-14 of the cold review of 2026-11-11). Without it the
+					     select took *Nobody*, and a save for any other reason unassigned them,
+					     saying nothing. */ null}
+					${heldBeyond(held.assignee, members)}
 				</select></label>
 
 			${rank("importance", "Importance")}
@@ -1105,6 +1099,27 @@ export function whoseAsked (value) {
 	return { field, username };
 }
 
+export function heldBeyond (
+	username, members, { value = username, chosen = value, label = username } = {},
+) {
+	/*
+		**The account a control holds, where its roster cannot offer them** - `SR#5302`,
+		`SR#5540`. Somebody who has left the workspace, a roster this reader cannot list, or a
+		name typed into an address: with no option of their own, a select took its first one,
+		or none at all, and read as *Nobody* or as an empty box. By username alone, since the
+		page cannot tell which of these it is.
+
+		**One answer for the three controls drawn from one roster** - the edit form's assignee,
+		the detail pane's quick select and the listing's *Whose work* - since fixing one and
+		leaving its neighbours is how the other two were left. ``value`` is what the option
+		writes, ``chosen`` what the control holds, so it is selected only where it is the answer.
+	*/
+
+	if (!username || (members || []).some((one) => one.username === username)) return null;
+
+	return html`<option key=${value} value=${value} selected=${chosen === value}>${label}</option>`;
+}
+
 export function Whose ({
 	members, whose, answerable = null, unassigned = false, onWhose, busy = false,
 }) {
@@ -1151,6 +1166,7 @@ export function Whose ({
 								selected=${chosen === `${ASSIGNED_TO}:${one.username}`}
 								>${one.label}</option>
 						`)}
+						${heldBeyond(whose, members, { value: `${ASSIGNED_TO}:${whose}`, chosen })}
 						${/* **Under this heading and not the other, and the asymmetry is the
 						     answer rather than an oversight** — `#2182`, Simon's question of
 						     2026-09-07. *Nobody* is a value the assignee column really takes;
@@ -1176,6 +1192,10 @@ export function Whose ({
 								selected=${chosen === `${ANSWERABLE_TO}:${one.username}`}
 								>${one.label} and their agents</option>
 						`)}
+						${heldBeyond(answerable, members, {
+							value: `${ANSWERABLE_TO}:${answerable}`, chosen,
+							label: `${answerable} and their agents`,
+						})}
 					</optgroup>
 				</select>
 			</label>
