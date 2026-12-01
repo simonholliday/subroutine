@@ -210,7 +210,7 @@ either way. If the shell cannot find `subroutine` afterwards, `uv tool update-sh
 you will need a fresh terminal.
 
 **Give each project's agent an account of its own** - ask your agent to, or run
-`subroutine agent create web --workspace projects --here` in the project's directory - and every
+`subroutine agent create web --workspace metacortex --here` in the project's directory - and every
 change it makes carries its name and a credential narrower than yours, rather than being filed
 as you. With the `subroutine-remote` plugin that covers the agent's shell and not its tools,
 until the project is switched to the `subroutine` plugin. On one laptop with one person this
@@ -331,8 +331,8 @@ anything that would break one of them waits for 2.0.
 
 **A newer program still reads an older instance.** A command needing something that instance does
 not have yet is refused, naming both versions, until the older one is updated. The one exception is
-a connection marked `read_only`: an instance before 1.0 does not know the setting, so it refuses
-every request from it, reads included, until it is upgraded.
+a connection marked `read_only`: an instance before 1.0 does not know the setting, so it may refuse
+requests from it, reads included, and never takes a write from it, until it is upgraded.
 
 ## Where the rest of it is written
 
