@@ -55,7 +55,8 @@ def test_the_upgrade_finds_each_joined_texts_mentions_again (migrated_url: str) 
 	too, with no mentions, as deleting it left it. **After the upgrade the live sources name the
 	shoes and the mirror, and the deleted comment still names nothing.** A task that holds no
 	``/#`` is left as it stood, a row the text does not hold included, since the upgrade reads
-	only the texts the old rule could have read wrongly.
+	only the texts the old rule could have read wrongly. **And the mirror, whose own text names
+	itself beside the shoes, names the shoes alone** (`SR#5545`).
 	"""
 
 	engine = subroutine.db.session.create_engine(migrated_url)
@@ -101,6 +102,9 @@ def test_the_upgrade_finds_each_joined_texts_mentions_again (migrated_url: str) 
 			plain = subroutine.domain.tasks.create(
 				session, project=project, title="Return the keys", description=f"See #{shoes.ref}."
 			)
+			# **A text naming itself beside a slash** (`SR#5545`): the index refuses a row whose
+			# target is its source, so the upgrade has to pass over it or fail on such an instance.
+			mirror.description = f"Hang it where #{mirror.ref}/#{shoes.ref} says."
 			said, unsaid = (
 				subroutine.db.models.activity.Comment(
 					workspace_id=workspace.id,
@@ -162,6 +166,7 @@ def test_the_upgrade_finds_each_joined_texts_mentions_again (migrated_url: str) 
 		assert targets(ids["said"]) == named, "the comment's mentions were not found again"
 		assert targets(ids["unsaid"]) == set(), "a deleted comment gained mentions"
 		assert targets(ids["plain"]) == {ids["mirror"]}, "a text holding no '/#' was read again"
+		assert targets(ids["mirror"]) == {ids["shoes"]}, "a text was indexed as mentioning itself"
 
 		subroutine.db.migrate.downgrade(migrated_url, BEFORE)
 

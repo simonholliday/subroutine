@@ -3262,6 +3262,28 @@ def test_a_repeating_item_is_asked_about_before_anything_is_written (
 		)
 		assert page.locator(".asking").count() == 0, "a refused answer was asked about again"
 
+		# **And a refused save that moved the item is not asked about** (`SR#5545`, a survivor of
+		# the cold review of 2026-11-30): the answer would send the save again, and with it the
+		# move, from the item as it was opened. The move stands and the note says so.
+		page = opened("/")
+		page.wait_for_selector(".listing.agenda", timeout=10_000)
+		page.click(".listing.agenda a.row[href='/projects/subroutine/ui/94']")
+		page.wait_for_selector(".detail button.edit", timeout=10_000)
+		page.click(".detail button.edit")
+		page.wait_for_selector(".detail form.editing input[name=parent]", timeout=10_000)
+		written.clear()
+
+		page.fill(".detail form.editing input[name=parent]", "7")
+		page.fill(".detail form.editing input[name=title]", "Fix the deploy script tonight")
+		page.click(".detail form.editing button[type='submit']")
+		page.wait_for_selector(".note.bad, .asking", timeout=10_000)
+
+		moves = [one for one in written if one[0] == "POST" and one[1].endswith("/move")]
+
+		assert page.locator(".asking").count() == 0, "a save that moved the item asked again"
+		assert "was moved" in page.inner_text(".note.bad"), page.inner_text(".note.bad")
+		assert len(moves) == 1, f"the item was moved {len(moves)} times: {written}"
+
 	finally:
 		repeating[0] = False
 		unasked[0] = False
