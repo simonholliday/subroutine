@@ -22,22 +22,21 @@
 -->
 <link rel="manifest" href="/app/manifest.webmanifest">
 <!--
-	The colour a phone paints its status bar while this page is open.
+	The colour a phone paints its status bar while this page is open: the page's own theme
+	(`SR#5543`, decided in `#5515`).
 
 	**Media queries rather than the manifest's `theme_color`**, which is a single static value
-	and would be wrong for one of `#908`'s two themes on every device. These follow the system,
-	which is what `theme_color` cannot do at all.
-
-	**A theme the reader pinned is not followed**, and that is a known limit rather than an
-	oversight: `#908`'s pinned states are a `data-theme` attribute, which no media query can
-	see. Following it would mean swapping these tags at runtime from `applyTheme`, which is a
-	larger change than a status-bar tint is worth — `#1665` records it.
+	and would be wrong for one of `#908`'s two themes on every device. As served these follow the
+	system, which is what *Match system* means. For a pinned theme - the dark default included,
+	since `SR#5450` - the first-paint script below gives that theme's tag `all` and the other
+	`not all`, and `chrome.applyTheme` does the same on every change, putting the two queries back
+	for *Match system*. `data-scheme` says which tag is which, since its query is what changes.
 
 	The two values are `--bg-sunken`, which is the page's own ground, and `tests/test_web.py`
 	reads the stylesheet rather than trusting that sentence.
 -->
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f7f9">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101316">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f7f9" data-scheme="light">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101316" data-scheme="dark">
 <link rel="stylesheet" href="/app/app.css">
 <!--
 	An import map rather than a build step. Every bare specifier any served module imports
@@ -63,7 +62,8 @@
 	**Nothing set means `dark`**, the default since `SR#5450` (Simon, 2026-11-17) and
 	`chrome.DEFAULT_THEME`, and so does an unrecognised value; only a stored `system` leaves
 	the attribute off, so that `prefers-color-scheme` decides. Storage throws in some privacy
-	modes, so a failure here leaves the page on the default rather than blank.
+	modes, so a failure here leaves the page on the default rather than blank. **The status bar
+	follows the theme it sets** (`SR#5543`), through the two `theme-color` tags above.
 
 	`#805`'s policy covers this by construction: `policy.inline_script_hashes` derives a hash
 	from every inline script in the served bytes, so there is no hash to keep in step. That was
@@ -77,7 +77,12 @@
 		/* No storage, so no stored choice: the default stands. */
 	}
 	if (chosen !== "system") {
-		document.documentElement.dataset.theme = chosen === "light" ? "light" : "dark";
+		var theme = chosen === "light" ? "light" : "dark";
+		var bars = document.querySelectorAll('meta[name="theme-color"][data-scheme]');
+		document.documentElement.dataset.theme = theme;
+		for (var at = 0; at < bars.length; at++) {
+			bars[at].setAttribute("media", bars[at].dataset.scheme === theme ? "all" : "not all");
+		}
 	}
 </script>
 </head>

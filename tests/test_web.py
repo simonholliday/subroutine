@@ -3564,9 +3564,11 @@ PRIVATE_MACHINE_NAME = "kettle-in-the-airing-cupboard"
 #: signature defect and the copy nobody renders is the one that goes stale.
 _SUNKEN = re.compile(r"--bg-sunken:\s*light-dark\(\s*(#[0-9a-f]{6})\s*,\s*(#[0-9a-f]{6})\s*\)")
 
-#: A ``theme-color`` declaration in the shell, with the scheme it answers for.
+#: A ``theme-color`` declaration in the shell, with the scheme it answers for - which its
+#: ``data-scheme`` says too, since the first-paint script changes its query (`SR#5543`).
 _THEME_COLOUR = re.compile(
-	r'<meta name="theme-color" media="\(prefers-color-scheme: (\w+)\)" content="(#[0-9a-f]{6})">'
+	r'<meta name="theme-color" media="\(prefers-color-scheme: (\w+)\)" content="(#[0-9a-f]{6})"'
+	r' data-scheme="\1">'
 )
 
 
@@ -3793,9 +3795,11 @@ def test_the_status_bar_and_the_splash_are_the_pages_own_ground () -> None:
 		f"light {light} and dark {dark}"
 	)
 
-	assert light == subroutine.api.web.SPLASH, (
-		f"the manifest paints a starting app {subroutine.api.web.SPLASH} where the light "
-		f"theme's ground is {light}"
+	# **The dark ground** (`SR#5543`, decided in `#5515`): the browser starts dark for everybody
+	# who has chosen nothing, so a light splash flashed before every start.
+	assert dark == subroutine.api.web.DARK_GROUND == subroutine.api.web.SPLASH, (
+		f"the manifest paints a starting app {subroutine.api.web.SPLASH} where the dark "
+		f"theme's ground is {dark}"
 	)
 
 

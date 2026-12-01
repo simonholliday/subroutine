@@ -421,6 +421,8 @@ def _ask (
 
 	# **Dark always** (`SR#5450`, Simon 2026-11-17): the app's default, without the script the app
 	# runs to honour a reader who chose otherwise, which this page's policy would have to admit.
+	# **And its status bar with it** (`SR#5543`, decided in `#5515`), which a phone otherwise
+	# paints in its own default.
 	return starlette.responses.HTMLResponse(
 		headers={"Referrer-Policy": "strict-origin"},
 		content=f"""<!doctype html>
@@ -429,6 +431,7 @@ def _ask (
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in as {now}?</title>
+<meta name="theme-color" content="{subroutine.api.web.DARK_GROUND}">
 {subroutine.api.web.ICON_LINKS}
 <link rel="stylesheet" href="/app/app.css">
 </head>

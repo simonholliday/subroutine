@@ -124,6 +124,24 @@ export function applyTheme (chosen, storage, root) {
 		} else {
 			root.dataset.theme = wanted;
 		}
+
+		/* **And the status bar with it** (`SR#5543`, decided in `#5515`), as `index.html`'s
+		   first-paint script sets it: the pinned theme's `theme-color` tag for every scheme and the
+		   other for none, or the two queries back for *Match system*. */
+		const bars = root.querySelectorAll
+			? root.querySelectorAll('meta[name="theme-color"][data-scheme]')
+			: [];
+
+		for (const bar of bars) {
+			const scheme = bar.dataset.scheme;
+
+			bar.setAttribute(
+				"media",
+				wanted === "system"
+					? `(prefers-color-scheme: ${scheme})`
+					: scheme === wanted ? "all" : "not all",
+			);
+		}
 	}
 
 	return wanted;

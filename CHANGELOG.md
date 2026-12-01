@@ -162,7 +162,9 @@ upgrade involves.
 
 - **The browser starts dark.** A reader who has not chosen a theme now gets the dark one, whatever
   their device prefers, and so does the page a sign-in link opens. *Match system* and *Light* are
-  still in the menu under your name, and a choice made there is kept as before.
+  still in the menu under your name, and a choice made there is kept as before. A phone's status
+  bar takes the colour of the theme on screen, and an installed app starts on a dark screen
+  rather than a light one.
 
 - **Twelve more collections that limited nothing say so, a link's far end names its workspace, and
   the app's manifest and service worker take a query.** An item's links, tree, backlinks, governing

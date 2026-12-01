@@ -3655,6 +3655,9 @@ def test_a_pinned_theme_beats_the_machines (running: typing.Any) -> None:
 	like before the branding. What is asked is whether the browser *has* the face it would draw
 	the wordmark with, and whether the reading text stayed where it was.
 
+	**And the status bar** (`SR#5543`), which follows the page's theme: the colour a phone would
+	paint is the ``theme-color`` whose query matches, read at each state this test already loads.
+
 	**Its two assertions are not removable.** The mark must equal the heading it sits beside,
 	which is the whole of what `currentColor` buys and the thing a hardcoded fill would break in
 	one theme while looking correct in the other. And the mask must resolve to something: a
@@ -3688,6 +3691,16 @@ def test_a_pinned_theme_beats_the_machines (running: typing.Any) -> None:
 		)
 		return (str(measured[0]), str(measured[1]), str(measured[2]))
 
+	def status_bar (page: typing.Any) -> list[str]:
+		"""Return what a phone paints its status bar: each ``theme-color`` whose query matches."""
+
+		painted = page.evaluate(
+			"""() => [...document.querySelectorAll('meta[name="theme-color"]')]
+				.filter((one) => !one.media || matchMedia(one.media).matches)
+				.map((one) => one.content)"""
+		)
+		return [str(one) for one in painted]
+
 	page = opened("/projects")
 
 	# **A reader who has chosen nothing gets dark whatever the machine says** (`SR#5450`, Simon
@@ -3698,6 +3711,11 @@ def test_a_pinned_theme_beats_the_machines (running: typing.Any) -> None:
 	page.reload()
 	page.wait_for_selector(".top h1", timeout=10_000)
 	unchosen = background(page)
+	unchosen_bar = status_bar(page)
+	grounds = page.evaluate(
+		"""() => Object.fromEntries([...document.querySelectorAll('meta[data-scheme]')]
+			.map((one) => [one.dataset.scheme, one.content]))"""
+	)
 
 	assert page.evaluate("document.documentElement.dataset.theme") == "dark", (
 		"a reader who chose nothing was not given the dark default before the first paint"
@@ -3713,10 +3731,12 @@ def test_a_pinned_theme_beats_the_machines (running: typing.Any) -> None:
 
 	page.emulate_media(color_scheme="light")
 	light = background(page)
+	light_bar = status_bar(page)
 	pale, drawn_from, heading = mark(page)
 
 	page.emulate_media(color_scheme="dark")
 	followed = background(page)
+	dark_bar = status_bar(page)
 	deep, _from, dark_heading = mark(page)
 
 	assert drawn_from not in ("none", "None", ""), (
@@ -3736,6 +3756,7 @@ def test_a_pinned_theme_beats_the_machines (running: typing.Any) -> None:
 	page.reload()
 	page.wait_for_selector(".foot", timeout=10_000)
 	pinned = background(page)
+	pinned_bar = status_bar(page)
 
 	assert followed != light, (
 		f"a dark system and a light one paint the same background ({light}), so this test "
@@ -3754,6 +3775,19 @@ def test_a_pinned_theme_beats_the_machines (running: typing.Any) -> None:
 	assert page.evaluate("document.documentElement.dataset.theme") == "light", (
 		"the shell did not apply the stored theme, so a pinned choice flashes the wrong one "
 		"on every load"
+	)
+
+	# **And the status bar follows the page's theme** (`SR#5543`, decided in `#5515`): the dark
+	# default under a light device's bar was the defect, so the first load is the one that counts.
+	assert grounds.keys() == {"light", "dark"} and grounds["light"] != grounds["dark"], grounds
+	assert unchosen_bar == [grounds["dark"]], (
+		f"a reader who chose nothing, on a light device, is shown {unchosen_bar} over a dark page"
+	)
+	assert (light_bar, dark_bar) == ([grounds["light"]], [grounds["dark"]]), (
+		f"Match system painted {light_bar} on a light device and {dark_bar} on a dark one"
+	)
+	assert pinned_bar == [grounds["light"]], (
+		f"pinning light on a dark device painted the status bar {pinned_bar}"
 	)
 
 	# **And the control that pins it is in the menu under the reader's name** - `SR#2599`,
@@ -3788,6 +3822,7 @@ def test_a_pinned_theme_beats_the_machines (running: typing.Any) -> None:
 	assert page.evaluate("document.documentElement.dataset.theme") == "dark", (
 		"choosing a theme in the menu did not apply it"
 	)
+	assert status_bar(page) == [grounds["dark"]], "choosing dark left the status bar behind"
 
 	# Put back, because `running` is module-scoped and every later test reads this storage.
 	page.select_option(".you-menu .theme select", "light")

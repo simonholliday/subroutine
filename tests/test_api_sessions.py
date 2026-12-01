@@ -22,6 +22,7 @@ import api_support
 import subroutine.api.limits
 import subroutine.api.security
 import subroutine.api.sessions
+import subroutine.api.web
 import subroutine.config
 import subroutine.db.models.identity
 import subroutine.db.types
@@ -1373,6 +1374,9 @@ def test_a_link_asks_a_browser_signed_in_as_nobody_before_signing_it_in (
 	assert f'action="{subroutine.api.sessions.SIGN_IN}"' in asked.text
 	assert asked.headers["Referrer-Policy"] == "strict-origin"
 	assert '<html lang="en" data-theme="dark">' in asked.text, "`SR#5450`: the page is dark"
+	assert (
+		f'<meta name="theme-color" content="{subroutine.api.web.DARK_GROUND}">' in asked.text
+	), "`SR#5543`: a phone paints its own status bar over the dark page"
 	assert _unspent(session) == before, "asking spent the link"
 
 	answer = _confirmed(setup.application, secret)

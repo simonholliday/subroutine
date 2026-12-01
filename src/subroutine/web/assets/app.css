@@ -307,7 +307,8 @@
 	**The reader's choice sits above the machine's** (`#908`, requirement 8 of `#441`).
 
 	Three states. No attribute, or `system`, leaves `color-scheme: light dark` in force and
-	`prefers-color-scheme` decides — which is what the page did before and is still the default.
+	`prefers-color-scheme` decides — which is what *Match system* means; a reader who has chosen
+	nothing is pinned dark before the first paint (`SR#5450`).
 	The other two pin it, which is the whole of what was missing: somebody whose system is dark
 	and who wants *this* page light had no way to say so.
 

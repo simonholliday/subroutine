@@ -117,18 +117,22 @@ WORKER = "sw.js"
 ICON_SMALL = "icon-192-on-black.png"
 ICON_LARGE = "icon-512-on-black.png"
 
+#: **The page's dark ground**: what a phone paints behind the app while it starts, and the
+#: sign-in page's status bar, which is dark always.
+#:
+#: It is ``--bg-sunken``'s dark value, and ``tests/test_web.py`` reads the stylesheet rather
+#: than trusting this comment: a colour written out twice is this codebase's signature defect,
+#: and the copy nobody renders is the one that goes stale.
+DARK_GROUND = "#101316"
+
 #: What a phone paints behind the app while it starts.
 #:
 #: **This is not the static colour a manifest ``theme_color`` was refused for.** Leaving it out
 #: does not avoid choosing one — it accepts the browser's, which is white — so the only question
-#: is *which* static value, and the light theme's own ground is a better answer than a generic
-#: one. `#908`'s dark reader still meets a light splash for the moment it takes to start, and
-#: there is no manifest field that could follow a theme.
-#:
-#: It is ``--bg-sunken``'s light value, and ``tests/test_web.py`` reads the stylesheet rather
-#: than trusting this comment: a colour written out twice is this codebase's signature defect,
-#: and the copy nobody renders is the one that goes stale.
-SPLASH = "#f6f7f9"
+#: is *which* static value, and no manifest field could follow a theme. **The dark ground**
+#: (`SR#5543`, decided in `#5515`), since the browser starts dark for everybody who has chosen
+#: nothing (`SR#5450`); a reader who pinned Light meets a dark splash for the moment it takes.
+SPLASH = DARK_GROUND
 
 
 def app_names (settings: subroutine.config.Settings) -> tuple[str, str]:
