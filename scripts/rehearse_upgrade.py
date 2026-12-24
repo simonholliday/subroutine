@@ -229,12 +229,24 @@ def _stop (_number: int, _frame: typing.Any) -> None:
 	**An interrupt ended the process with both rehearsals' workers still running commands**
 	(`SR#5327`, L-3 of the cold review of 2026-11-11), so the databases and the work directory
 	were left behind. The commands running now have the interrupt too, from the terminal.
+
+	**Asked before it is said** (`SR#5965`, L-7 of the cold review of 2026-12-23): writing to a
+	terminal that has been closed raises, so nothing was asked to stop. Everything said after that
+	goes nowhere, since the clean-up says things too.
 	"""
 
-	if not STOPPING.is_set():
-		print("Stopping the rehearsal and removing what it made...", flush=True)
+	if STOPPING.is_set():
+		return
 
 	STOPPING.set()
+
+	try:
+		print("Stopping the rehearsal and removing what it made...", flush=True)
+
+	except OSError:
+		nowhere = os.open(os.devnull, os.O_WRONLY)
+		os.dup2(nowhere, sys.stdout.fileno())
+		os.close(nowhere)
 
 
 def masked (said: str) -> str:

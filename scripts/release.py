@@ -38,6 +38,7 @@ import re
 import signal
 import subprocess
 import sys
+import typing
 
 import subroutine.db.migrate
 import subroutine.installations
@@ -332,6 +333,61 @@ def _rehearse () -> str | None:
 	print("Rehearsing the upgrade from the last release. It installs that release from the "
 	      "package index and takes about half an hour.")
 
+	with _ended_as_by_an_interrupt():
+		code = _rehearsed()
+
+	if code == 0:
+		return None
+
+	return (
+		"the upgrade from the last release failed its rehearsal, so nothing has been written.\n\n"
+		"  What it found is listed above. Fix it, then cut again; "
+		"'python scripts/rehearse_upgrade.py' runs it on its own."
+	)
+
+
+@contextlib.contextmanager
+def _ended_as_by_an_interrupt () -> typing.Iterator[None]:
+	"""Take a hangup or a terminate as Ctrl-C is taken, for as long as this is entered.
+
+	**The rehearsal is in a session of its own**, so nothing that ends the release reaches it but
+	by being passed on, and only Ctrl-C was (`SR#5965`, L-7 of the cold review of 2026-12-23): a
+	closed terminal ended the release and left the rehearsal running for half an hour.
+
+	**Once**, because a closed terminal can be told of twice, by the shell that was in it and by
+	the kernel, and the second would end the wait for the clean-up the first began. **And not
+	where it is ignored already**, which is how ``nohup`` says a hangup is no reason to stop.
+	"""
+
+	told = False
+
+	def ending (_number: int, _frame: typing.Any) -> None:
+		"""Raise what Ctrl-C raises, the first time."""
+
+		nonlocal told
+
+		if not told:
+			told = True
+
+			raise KeyboardInterrupt
+
+	before = {
+		number: signal.signal(number, ending)
+		for number in (signal.SIGHUP, signal.SIGTERM)
+		if signal.getsignal(number) is signal.SIG_DFL
+	}
+
+	try:
+		yield
+
+	finally:
+		for number, was in before.items():
+			signal.signal(number, was)
+
+
+def _rehearsed () -> int:
+	"""Run the rehearsal and return its exit code, stopping it if the release is interrupted."""
+
 	rehearsal = subprocess.Popen(
 		[sys.executable, str(ROOT / "scripts" / "rehearse_upgrade.py")],
 		cwd=ROOT,
@@ -346,7 +402,7 @@ def _rehearse () -> str | None:
 	# time given ran out before the clean-up began. In a session of its own, so this forwarding is
 	# the one way an interrupt reaches it, and the same whether it began at a terminal or not.
 	try:
-		code = rehearsal.wait()
+		return rehearsal.wait()
 
 	except KeyboardInterrupt:
 		_to_its_group(rehearsal, signal.SIGINT)
@@ -357,22 +413,16 @@ def _rehearse () -> str | None:
 		except subprocess.TimeoutExpired:
 			_to_its_group(rehearsal, signal.SIGKILL)
 			rehearsal.wait()
-			print(
-				f"The rehearsal did not stop within {REHEARSAL_STOPS_SECONDS} seconds and was"
-				" ended, so a directory named subroutine-rehearsal-... in the temporary directory,"
-				" and a PostgreSQL database named rehearsal_..., may be left behind."
-			)
+
+			# Nobody is there to read it where the terminal was closed, and writing to it raises.
+			with contextlib.suppress(OSError):
+				print(
+					f"The rehearsal did not stop within {REHEARSAL_STOPS_SECONDS} seconds and was"
+					" ended, so a directory named subroutine-rehearsal-... in the temporary"
+					" directory, and a PostgreSQL database named rehearsal_..., may be left behind."
+				)
 
 		raise
-
-	if code == 0:
-		return None
-
-	return (
-		"the upgrade from the last release failed its rehearsal, so nothing has been written.\n\n"
-		"  What it found is listed above. Fix it, then cut again; "
-		"'python scripts/rehearse_upgrade.py' runs it on its own."
-	)
 
 
 def _to_its_group (process: subprocess.Popen[bytes], number: int) -> None:

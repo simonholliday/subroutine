@@ -7,6 +7,7 @@ errors and which commands crashed - and that its reads leave no query parameter 
 a sweep that has quietly stopped asking reads exactly like one that found nothing wrong.
 """
 
+import contextlib
 import importlib.util
 import json
 import os
@@ -15,6 +16,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 import types
 import typing
 
@@ -519,6 +521,174 @@ def test_a_release_interrupted_mid_rehearsal_gives_it_time_to_put_away (
 	assert child.signals == [] and child.killed is False, "the rehearsal was told alone"
 	assert child.waits[:2] == [None, release.REHEARSAL_STOPS_SECONDS]
 	assert ("may be left behind" in said) is not stops, said
+
+
+#: A rehearsal that takes a second to put away what it made once interrupted, and says it has.
+STAND_IN = """
+import os, pathlib, signal, time
+
+here = pathlib.Path(__file__).parent
+
+def stop (number, frame):
+	time.sleep(1)
+	(here / "put away").touch()
+	raise SystemExit(1)
+
+signal.signal(signal.SIGINT, stop)
+(here / "noting").write_text(str(os.getpid()))
+(here / "noting").rename(here / "running")
+time.sleep(60)
+"""
+
+#: ``scripts/release.py``'s rehearsal step alone, over the stand-in, with what the test does first.
+REHEARSING = """
+import pathlib, signal, sys
+
+sys.path.insert(0, sys.argv[1])
+
+import release
+
+release.ROOT = pathlib.Path(sys.argv[2])
+release._rehearse()
+"""
+
+
+def _until (true: typing.Callable[[], bool], why: str) -> None:
+	"""Wait for ``true``, for as long as a busy machine could need, or fail saying ``why``."""
+
+	deadline = time.monotonic() + 30
+
+	while not true():
+		assert time.monotonic() < deadline, why
+
+		time.sleep(0.05)
+
+
+def _is_running (pid: int) -> bool:
+	"""Whether there is still a process of this number."""
+
+	try:
+		os.kill(pid, 0)
+
+	except ProcessLookupError:
+		return False
+
+	return True
+
+
+@contextlib.contextmanager
+def _releasing (
+	root: pathlib.Path, *through: str
+) -> typing.Iterator[tuple[subprocess.Popen[bytes], int]]:
+	"""Run a release's rehearsal step over the stand-in, started ``through`` a command where one is
+	given, and hand back the release and the rehearsal's process number once it has begun."""
+
+	scripts = root / "scripts"
+	scripts.mkdir()
+	(scripts / "rehearse_upgrade.py").write_text(STAND_IN, encoding="utf-8")
+	release = subprocess.Popen(
+		[*through, sys.executable, "-c", REHEARSING, str(SCRIPTS), str(root)],
+		stdin=subprocess.DEVNULL,
+		stdout=subprocess.DEVNULL,
+		stderr=subprocess.DEVNULL,
+	)
+	running = scripts / "running"
+
+	try:
+		_until(running.exists, "the rehearsal never began")
+
+		yield release, int(running.read_text(encoding="utf-8"))
+
+	finally:
+		release.kill()
+		release.wait()
+
+		if running.exists():
+			with contextlib.suppress(ProcessLookupError):
+				os.kill(int(running.read_text(encoding="utf-8")), signal.SIGKILL)
+
+
+@pytest.mark.parametrize(
+	"signals",
+	[
+		(signal.SIGINT,),
+		(signal.SIGTERM,),
+		(signal.SIGHUP,),
+		# A closed terminal can be told of twice: by the shell that was in it, and by the kernel.
+		(signal.SIGHUP, signal.SIGHUP),
+	],
+	ids=["Ctrl-C", "terminated", "a closed terminal", "a closed terminal, told twice"],
+)
+def test_a_release_ended_mid_rehearsal_leaves_nothing_running (
+	tmp_path: pathlib.Path, signals: tuple[int, ...]
+) -> None:
+	"""`SR#5965`, L-7 of the cold review of 2026-12-23: only Ctrl-C stopped the rehearsal.
+
+	It is in a session of its own, so what ends the release reaches it only by being passed on, and
+	a closed terminal left it running for half an hour with its database. **Waited for**, so what it
+	made is gone by the time the release is.
+	"""
+
+	with _releasing(tmp_path) as (release, rehearsal):
+		for number in signals:
+			release.send_signal(number)
+			time.sleep(0.3)
+
+		release.wait(timeout=30)
+
+		assert (tmp_path / "scripts" / "put away").exists(), "it was not waited for"
+		assert not _is_running(rehearsal), "it was left running"
+
+
+def test_a_release_started_to_outlive_its_terminal_does (tmp_path: pathlib.Path) -> None:
+	"""`SR#5965`: under ``nohup`` a hangup is ignored, and a terminate still stops both."""
+
+	with _releasing(tmp_path, "nohup") as (release, rehearsal):
+		release.send_signal(signal.SIGHUP)
+		time.sleep(1.5)
+
+		assert release.poll() is None and _is_running(rehearsal), "the hangup ended it"
+		assert not (tmp_path / "scripts" / "put away").exists(), "the hangup was passed on"
+
+		release.terminate()
+		release.wait(timeout=30)
+
+		assert (tmp_path / "scripts" / "put away").exists() and not _is_running(rehearsal)
+
+
+def test_a_rehearsal_whose_terminal_is_gone_still_puts_away_what_it_made (
+	rehearsal: types.ModuleType, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+	"""`SR#5965`: writing to a closed terminal is an error, and the first thing it did when told to
+	stop was write to it, so it went on to the end."""
+
+	work = tmp_path / "work"
+	work.mkdir()
+	ours, its = os.openpty()
+	terminal = open(its, "w", encoding="utf-8", buffering=1)  # noqa: SIM115 - closed below
+	telling = rehearsal._stop
+
+	def stopping (number: int, frame: typing.Any) -> None:
+		"""Close the terminal, and then be told to stop, as a hangup does."""
+
+		os.close(ours)
+		telling(number, frame)
+
+	try:
+		with monkeypatch.context() as patched:
+			dropped = _stand_in(rehearsal, patched, work, interrupted=True)
+			patched.setattr(rehearsal, "_stop", stopping)
+			patched.setattr(sys, "stdout", terminal)
+
+			assert rehearsal.main(["--from", "0.10.0"]) == 1
+			assert rehearsal.STOPPING.is_set(), "it was never told to stop"
+
+	finally:
+		with contextlib.suppress(OSError):
+			terminal.close()
+
+	assert dropped == [REHEARSED]
+	assert not work.exists()
 
 
 def test_an_item_number_is_read_past_what_follows_the_answer (rehearsal: types.ModuleType) -> None:
