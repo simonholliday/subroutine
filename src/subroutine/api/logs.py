@@ -142,7 +142,7 @@ def secret_path_prefixes () -> tuple[re.Pattern[str], ...]:
 	cold review of 2026-10-17, decided in `#5097`): the route's own spelling was the only one
 	redacted, so a feed's secret was written whole with no ``.ics``, with a trailing slash, in
 	capitals and with a segment after it. What follows ``/v1/calendars/<prefix>/`` is the capture,
-	whatever it is, and :func:`_without_a_secret_segment` leaves it where it is another route.
+	whatever it is, and :func:`_with_its_secret_out` leaves it where it is another route.
 
 	**And the fixed part as a person or a proxy might spell it** (`SR#5294`, M-6 of the cold review
 	of 2026-11-11): in capitals, with a slash doubled or with a ``.`` segment, none of which the
@@ -206,8 +206,41 @@ def _spelled (template: str, *, secret: str, loosely: bool = False) -> str:
 	return built
 
 
+#: How many times an address is decoded in looking for a secret (`SR#5959`): the server's own once,
+#: and two for the proxies in front of it. Each takes one layer off, so with no limit an address of
+#: nothing but layers would be read as many times as it is long.
+DECODINGS = 3
+
+
 def _without_a_secret_segment (path: str) -> str:
-	"""Return a request path with any credential in it replaced.
+	"""Return a request path with any credential in it replaced, percent-encoded or not.
+
+	**Decoded first** (`SR#5959`, L-1 of the cold review of 2026-12-23). The server routes on the
+	decoded path and logs the one it was sent, so ``/v1/%63alendars/...`` was served and written
+	down whole. Matched as sent, ``<prefix>%2F<secret>/extra`` redacts ``extra`` and keeps the
+	secret in what reads as the prefix, so what it decodes to is asked about before it is.
+
+	**And encoded again where something was redacted**: what it decodes to is the sender's to
+	choose, and a line end among it would write lines of their own into the log. An address with no
+	secret in it is logged as it was sent.
+	"""
+
+	decoded = path
+
+	for _layer in range(DECODINGS):
+		decoded = urllib.parse.unquote(decoded)
+
+	if decoded != path:
+		cleaned = _with_its_secret_out(decoded)
+
+		if cleaned != decoded:
+			return urllib.parse.quote(cleaned, safe="/:@!$&'()*+,;=")
+
+	return _with_its_secret_out(path)
+
+
+def _with_its_secret_out (path: str) -> str:
+	"""Return a path with any credential in it replaced, read as it is written.
 
 	A path either names one of the routes that carry a secret or it does not, so this is a
 	match rather than a substitution — a scan for anything *shaped* like a credential would
@@ -240,7 +273,7 @@ def _without_a_secret_segment (path: str) -> str:
 	normal = _normalised(path)
 
 	if normal != path:
-		again = _without_a_secret_segment(normal)
+		again = _with_its_secret_out(normal)
 
 		if again != normal:
 			return again

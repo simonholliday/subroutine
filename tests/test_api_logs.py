@@ -399,6 +399,84 @@ def test_a_feed_s_address_spelled_another_way_does_not_put_its_secret_in_the_log
 	assert subroutine.api.logs.REDACTED in line and "145ed614" in line, line
 
 
+@pytest.mark.parametrize(
+	"address",
+	[
+		"/v1/%63alendars/145ed614/{}.ics",
+		"/v1/calendars/145ed614%2F{}.ics",
+		"/v1/calendars/145ed614%2f{}/extra",
+		"/v1/calendars/145ed614%2F{}.ics/reset",
+		"/v1/x/%2e%2e/calendars/145ed614/{}.ics",
+		"/v1/%2563alendars/145ed614/{}.ics",
+		"http://subroutine.example.com/v1/%63alendars/145ed614/{}.ics?refresh=1",
+	],
+	ids=[
+		"a letter", "a slash", "a slash, and a segment after", "a slash, and another route's end",
+		"two dots", "encoded twice", "an absolute form",
+	],
+)
+def test_a_feed_s_address_percent_encoded_does_not_put_its_secret_in_the_log (
+	address: str,
+) -> None:
+	"""`SR#5959`, L-1 of the cold review of 2026-12-23: the server routes on the decoded path and
+	logs the one it was sent, so the first two were served and written down whole.
+
+	**The decoded path is matched first**, not last: matched as sent, the third keeps the secret in
+	what reads as the feed's prefix and redacts only what comes after it.
+	"""
+
+	secret = "JJFjVTs4jjak_qGOXkucTeZdt3OSwTQkLKQ22GAl9bc"
+	line = _logged(address.format(secret))
+
+	assert secret not in line, f"a feed credential was written to the access log:\n{line}"
+	assert subroutine.api.logs.REDACTED in line and "145ed614" in line, line
+
+
+def test_an_address_decoded_to_redact_it_is_logged_encoded () -> None:
+	"""`SR#5959`: whoever sends an address chooses what it decodes to, and a line end in it would
+	let them write lines of their own into the log."""
+
+	line = _logged("/v1/%63alendars/145%0AINFO: forged/secret.ics")
+
+	assert "secret" not in line and subroutine.api.logs.REDACTED in line, line
+	assert "\n" not in line and "%0A" in line, line
+
+
+def test_an_encoded_address_with_no_secret_is_logged_as_it_was_sent () -> None:
+	"""`SR#5959`: decoded only to look for a secret, and never on the way to the log."""
+
+	for ordinary in (
+		"/v1/%63alendars/145ed614/reset",
+		"/v1/tasks/a%2Fb",
+		"/metacortex/caf%C3%A9",
+		"/v1/tasks/100%",
+	):
+		assert subroutine.api.logs.redacted(ordinary) == ordinary, ordinary
+
+
+def test_an_address_encoded_over_and_over_is_decoded_only_so_far (
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	"""`SR#5959`: each decoding takes one layer off, so an address made of layers would hold the
+	server for as many passes as it is long."""
+
+	passes: list[str] = []
+	unquote = urllib.parse.unquote
+
+	def counted (text: str) -> str:
+		"""Decode one layer, and record that it was asked to."""
+
+		passes.append(text)
+
+		return unquote(text)
+
+	monkeypatch.setattr(urllib.parse, "unquote", counted)
+	layered = "/v1/%" + "25" * 200 + "63alendars"
+
+	assert subroutine.api.logs.redacted(layered) == layered
+	assert len(passes) == subroutine.api.logs.DECODINGS, len(passes)
+
+
 def _fails (*_given: object, **_named: object) -> str:
 	"""Fail as a bug would."""
 
