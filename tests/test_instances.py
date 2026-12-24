@@ -4078,19 +4078,21 @@ def test_a_backup_says_when_only_newer_tools_can_read_it (
 	said = " ".join(backed_up.output.split())
 
 	assert f"This pg_dump is version {server + 1} and the server is version {server}" in said, said
+	# **May not, since nothing here has tried them** (`SR#5957`): 17's tools read what 18's wrote.
+	assert f"version {server}'s tools may not be able to read a backup it takes" in said, said
 	assert f"postgresql-client-{server}" in said, said
 	assert "Backed up" in said, "the backup was not taken"
 
 
 # **PostgreSQL alone**, as `SR#5332` set the tests beside these.
 @pytest.mark.parametrize("own_database", ["postgresql"], indirect=True)
-def test_a_pg_restore_newer_than_its_server_names_tools_that_can_read_the_backup (
+def test_a_pg_restore_newer_than_its_server_names_the_server_s_own_tools_first (
 	own_database: str, monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-	"""`SR#5333`: with a pg_restore newer than the server, the refusal names a newer server where
-	newer tools wrote the archive, rather than the server's own tools, which cannot read it. An
-	archive by the server's own version still names those. The listing is stood in, as reading
-	both."""
+	"""`SR#5957`, M-2 of the cold review of 2026-12-23: with a pg_restore newer than the server, the
+	refusal names the server's own tools, and a newer server only if those cannot read what newer
+	tools wrote (`SR#5333`). It ruled them out, though 17's restore what 18's wrote. An archive by
+	the server's own version names no other server. The listing is stood in, as reading both."""
 
 	server = _server_major(own_database)
 	suffix = subroutine.db.backup.POSTGRESQL_ARCHIVE_SUFFIX
@@ -4115,9 +4117,13 @@ def test_a_pg_restore_newer_than_its_server_names_tools_that_can_read_the_backup
 		engine.dispose()
 
 	assert f"version {server + 1} and the server is version {server}" in older.detail
-	assert f"server of version {server + 1} or newer" in (older.hint or "")
-	assert "postgresql-client" not in (older.hint or ""), "it named tools that cannot read it"
+	assert (older.hint or "").startswith(f"Put version {server}'s client tools first on PATH"), older
+	assert (older.hint or "").endswith(
+		"If they cannot read this backup, restore it into a server of version "
+		f"{server + 1} or newer."
+	), older.hint
 	assert f"postgresql-client-{server}" in (ordinary.hint or "")
+	assert "or newer" not in (ordinary.hint or ""), "it named a server nothing here needs"
 
 
 # **PostgreSQL alone**, as `SR#5332` set the tests beside these.
@@ -4131,6 +4137,10 @@ def test_a_restore_is_refused_only_where_pg_restore_cannot_read_the_backup (
 	is refused in PostgreSQL's words, with newer tools as the remedy where its header names a newer
 	pg_dump, and otherwise that the backup may be damaged, which newer tools would not mend; so is
 	one cut short. ``--version`` says the server's own, so only the listing can refuse.
+
+	**Which newer tools depends on what was tried** (`SR#5957`, M-2 of the cold review of
+	2026-12-23): where the server's own could not read it, only a newer server is left, and where
+	an older version could not, the server's own come first.
 	"""
 
 	subroutine.db.migrate.upgrade(own_database)
@@ -4162,6 +4172,9 @@ def test_a_restore_is_refused_only_where_pg_restore_cannot_read_the_backup (
 		damaged = refusal(unreadable, server)
 		newer = refusal(unreadable, server + 1)
 		cut = refusal(short, server)
+		monkeypatch.setattr(subroutine.db.backup, "_run", _reporting(server - 1, []))
+		level = refusal(unreadable, server)
+		behind = refusal(unreadable, server + 1)
 
 	finally:
 		engine.dispose()
@@ -4175,7 +4188,14 @@ def test_a_restore_is_refused_only_where_pg_restore_cannot_read_the_backup (
 		f"This backup was written by pg_dump {server + 1}, and this pg_restore cannot read it: "
 	), newer.detail
 	assert "unsupported version (1.99)" in newer.detail, newer.detail
-	assert newer.hint == subroutine.db.backup._what_restores(server, server + 1), newer.hint
+	assert newer.hint == (
+		f"Version {server}'s own client tools cannot read it either. Restore it into a server of "
+		f"version {server + 1} or newer, with that version's tools."
+	), newer.hint
+	assert (level.hint or "").startswith(f"Put version {server}'s client tools first"), level.hint
+	assert "or newer" not in (level.hint or ""), level.hint
+	assert (behind.hint or "").startswith(f"Put version {server}'s client tools first"), behind.hint
+	assert (behind.hint or "").endswith(f"a server of version {server + 1} or newer."), behind.hint
 	assert "Nothing has been changed" in cut.detail and "may be damaged" in (cut.hint or "")
 
 

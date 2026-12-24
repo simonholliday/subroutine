@@ -2763,36 +2763,57 @@ def tools_ahead (engine: sqlalchemy.engine.Engine) -> tuple[int, int] | None:
 
 
 def newer_tools_warning (ahead: tuple[int, int]) -> str:
-	"""Say what a backup by a ``pg_dump`` newer than its server costs, and what to do - `#5333`."""
+	"""Say what a backup by a ``pg_dump`` newer than its server risks, and what to do - `#5333`.
+
+	**What it risks, not what it costs** (`SR#5957`): 16's tools cannot read what 17's or 18's
+	write, and 17's read what 18's do.
+	"""
 
 	tools, server = ahead
 
 	return (
-		f"This pg_dump is version {tools} and the server is version {server}, so a backup can be "
-		f"read only by version {tools}'s tools or newer, and they do not restore into a version "
-		f"{server} server. Put version {server}'s client tools first on PATH before backing up; on "
-		f"Debian and Ubuntu they come in the postgresql-client-{server} package."
+		f"This pg_dump is version {tools} and the server is version {server}, so version {server}'s "
+		f"tools may not be able to read a backup it takes, and version {tools}'s do not restore into "
+		f"a version {server} server. Put version {server}'s client tools first on PATH before "
+		f"backing up; on Debian and Ubuntu they come in the postgresql-client-{server} package."
 	)
 
 
-def _what_restores (server: int, dumped: int | None) -> str:
+def _what_restores (server: int, dumped: int | None, *, unreadable_by: int | None = None) -> str:
 	"""Say which tools restore an archive into this server, or that none do - `#5283`, `#5333`.
 
-	**The server's own, unless newer ones wrote the archive**: those cannot read it, and the tools
-	that can do not restore into an older server, so it needs a newer one.
+	**The server's own first, and a newer server only where they cannot read it** (`SR#5957`, M-2
+	of the cold review of 2026-12-23). A newer ``pg_dump`` than the server was taken to have written
+	what the server's tools cannot read, and somebody in the middle of a recovery was sent to build
+	a server they did not need: 17 and 18 write one format, so 17's tools restore what 18's wrote.
+	Which versions share one is not written down here (`#5285`), so the hint says what to do if they
+	cannot, and ``check_tools`` asks them then.
+
+	``unreadable_by`` is the version of a ``pg_restore`` that could not read it. One as new as the
+	server or newer settles it for the server's own, since each version reads every format the ones
+	before it did.
 	"""
 
-	if dumped is not None and dumped > server:
+	newer = dumped if dumped is not None and dumped > server else None
+
+	if newer is not None and unreadable_by is not None and unreadable_by >= server:
 		return (
-			f"Only version {dumped}'s tools or newer can read this backup, and they do not restore "
-			f"into a version {server} server. Restore it into a server of version {dumped} or "
-			"newer."
+			f"Version {server}'s own client tools cannot read it either. Restore it into a server of "
+			f"version {newer} or newer, with that version's tools."
 		)
 
-	return (
+	own = (
 		f"Put version {server}'s client tools first on PATH, then restore again. On Debian and "
 		f"Ubuntu they come in the postgresql-client-{server} package, in "
 		f"/usr/lib/postgresql/{server}/bin."
+	)
+
+	if newer is None:
+		return own
+
+	return (
+		f"{own} If they cannot read this backup, restore it into a server of version {newer} or "
+		"newer."
 	)
 
 
@@ -2840,7 +2861,7 @@ def check_tools (engine: sqlalchemy.engine.Engine, source: pathlib.Path) -> None
 			cannot = (
 				f"This backup was written by pg_dump {dumped}, and this pg_restore cannot read it"
 			)
-			hint = _what_restores(server, dumped)
+			hint = _what_restores(server, dumped, unreadable_by=tool)
 
 		else:
 			cannot = "This pg_restore cannot read the backup"
