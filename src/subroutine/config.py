@@ -741,20 +741,14 @@ def _where (place: Place) -> str:
 	return f"inside [[{header}]]" if isinstance(table[-1], int) else f"inside [{header}]"
 
 
-def _in_a_named_table (place: Place) -> bool:
-	"""Whether the setting at ``place`` is in a ``[connections.<name>]`` table, and no deeper."""
-
-	return len(place) == 3 and isinstance(place[1], str)
-
-
 def _refused_inside (path: pathlib.Path, inside: list[Place]) -> SettingInsideAConnection:
 	"""Return the one refusal of every setting of the instance written under ``connections``.
 
-	**The hint `SR#5166` wrote is kept where it can be followed**, every setting in a
-	``[connections.<name>]`` table. Anywhere else it could not be (`SR#5523`, L-1 of the cold
-	review of 2026-11-30): ``connections.protected`` can be the file's first line already, with no
-	such table to move it above, and below a ``[connections]`` header it is often above one
-	already. What works for every spelling is the key alone, before any table begins.
+	**One hint for every spelling: the key alone, before any table begins.** The one `SR#5166`
+	wrote, to move it above the first ``[connections.<name>]`` table, could not be followed where
+	there was no such table (`SR#5523`, L-1 of the cold review of 2026-11-30). And where another
+	table came first (`SR#5964`, L-6 of the cold review of 2026-12-23) it moved the line into that
+	one, where it still set nothing and nothing said so.
 	"""
 
 	if len(inside) == 1:
@@ -774,10 +768,7 @@ def _refused_inside (path: pathlib.Path, inside: list[Place]) -> SettingInsideAC
 		named = [f"'{place[-1]}' {_where(place)}" for place in inside]
 		said = f"{', '.join(named[:-1])} and {named[-1]} are written where they set nothing."
 
-	if all(_in_a_named_table(place) for place in inside):
-		hint = f"Move {'it' if len(inside) == 1 else 'them'} above the first [connections.…] table."
-
-	elif len(inside) == 1:
+	if len(inside) == 1:
 		hint = (
 			f"Write it as plain '{inside[0][-1]} = …' at the top of the file, before any line that "
 			"begins with '['."

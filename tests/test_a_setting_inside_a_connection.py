@@ -37,9 +37,12 @@ run = test_personal_path.run
 
 Run = typing.Callable[..., typer.testing.Result]
 
-#: What every surface says, as approved.
+#: What every surface says, and what it says to do instead, which works for every spelling.
 INSIDE = "'protected' is written inside [connections.local], where it sets nothing."
-MOVE = "Move it above the first [connections.…] table."
+TOP = (
+	"Write it as plain 'protected = …' at the top of the file, before any line that begins with "
+	"'['."
+)
 
 #: What it was said as, which contradicted the refusal that followed it.
 NO_EFFECT = "having no effect"
@@ -91,7 +94,7 @@ def test_a_restore_is_refused_before_anything_is_replaced (run: Run) -> None:
 	refused = run("db", "restore", name, "--recover", expect=1)
 	said = _said(refused)
 
-	assert INSIDE in said and MOVE in said, said
+	assert INSIDE in said and TOP in said, said
 	assert NO_EFFECT not in said, said
 
 	_put_back(before)
@@ -110,7 +113,7 @@ def test_a_command_refuses_in_one_sentence (run: Run, command: tuple[str, ...]) 
 	refused = run(*command, expect=1)
 	said = _said(refused)
 
-	assert said.count(INSIDE) == 1 and MOVE in said, said
+	assert said.count(INSIDE) == 1 and TOP in said, said
 	assert NO_EFFECT not in said and "not something a connection has" not in said, said
 
 
@@ -134,7 +137,7 @@ def test_serve_says_it_once_and_starts (run: Run, monkeypatch: pytest.MonkeyPatc
 	said = _said(served)
 
 	assert started, "serve refused, or never reached uvicorn"
-	assert said.count(INSIDE) == 1 and MOVE in said and NO_EFFECT not in said, said
+	assert said.count(INSIDE) == 1 and TOP in said and NO_EFFECT not in said, said
 
 
 def test_mcp_says_it_once_and_answers_a_tool_call (run: Run) -> None:
@@ -185,7 +188,10 @@ def test_two_are_named_in_one_refusal (home: pathlib.Path) -> None:
 		": 'protected' inside [connections.local] and 'port' inside [connections.work] are "
 		"written where they set nothing."
 	), refused.value.detail
-	assert refused.value.hint == "Move them above the first [connections.…] table."
+	assert refused.value.hint == (
+		"Write each as plain '<setting> = …' at the top of the file, before any line that begins "
+		"with '['."
+	), refused.value.hint
 	assert [one.field for one in refused.value.errors] == [
 		"connections.local.protected",
 		"connections.work.port",
@@ -228,14 +234,10 @@ UNDER_CONNECTIONS: dict[str, typing.Callable[[str], str]] = {
 	"an inline table": lambda before: "connections = {protected = true}\n" + before,
 }
 
-#: What every surface says of them, and what it says to do instead, which works for each.
+#: What every surface says of them.
 INSIDE_ITSELF = (
 	"'protected' is written under connections itself - as connections.protected, in "
 	"connections = {…} or below a [connections] line - where it sets nothing."
-)
-TOP = (
-	"Write it as plain 'protected = …' at the top of the file, before any line that begins with "
-	"'['."
 )
 
 
@@ -376,26 +378,26 @@ MISPLACED: dict[str, tuple[str, str]] = {
 		"protected = true",
 	),
 	"a named table": (WORK + "protected = true\n", "protected = true"),
+	"a named table below another": (
+		"[releases]\ncheck = true\n\n" + WORK + "protected = true\n",
+		"protected = true",
+	),
 }
 
 
 def _followed (text: str, line: str, hint: str) -> str:
-	"""Return the file rewritten as ``hint`` says, ``line`` taken from where it was written."""
+	"""Return the file rewritten as ``hint`` says, ``line`` taken from where it was written.
+
+	**As far down as the hint allows**, straight before the first table, so that a hint naming a
+	place too low files it into that table.
+	"""
+
+	assert hint == TOP, hint
 
 	lines = text.splitlines()
 	lines.remove(line)
-
-	if hint == MOVE:
-		tables = [at for at, one in enumerate(lines) if one.startswith("[connections.")]
-
-		assert tables, f"there is no [connections.…] table to move it above:\n{text}"
-
-		lines.insert(tables[0], line)
-
-	else:
-		assert hint == TOP, hint
-
-		lines.insert(0, "protected = true")
+	tables = [at for at, one in enumerate(lines) if one.startswith("[")]
+	lines.insert(tables[0] if tables else len(lines), "protected = true")
 
 	return "\n".join(lines) + "\n"
 
@@ -403,7 +405,12 @@ def _followed (text: str, line: str, hint: str) -> str:
 @pytest.mark.parametrize("spelling", MISPLACED)
 def test_the_hint_once_followed_protects_the_instance (run: Run, spelling: str) -> None:
 	"""L-1: the hint said to move the line above the first ``[connections.…]`` table, which a dotted
-	or an inline file has none of, and which a bare ``[connections]`` header is above already."""
+	or an inline file has none of, and which a bare ``[connections]`` header is above already.
+
+	**Nor is above a connection's table enough** (`SR#5964`, L-6 of the cold review of 2026-12-23):
+	where another table comes first, the line moved as told was in that one, still setting nothing,
+	and nothing said so.
+	"""
 
 	run("init")
 	path = subroutine.config.config_file_path()
