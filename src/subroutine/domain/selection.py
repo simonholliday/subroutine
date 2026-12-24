@@ -553,15 +553,6 @@ def project_to_share (
 	candidates = ([visible] if visible is not None else []) + named
 
 	if len(candidates) > 1:
-		# **Where every one has the same address, the address is no answer either** (`SR#5519`):
-		# the hint to say the whole address named the address just refused.
-		shared = subroutine.domain.projects.paths_for(session, [row.id for row in candidates])
-
-		if len(set(shared.values())) == 1:
-			raise _named_by_id(
-				session, workspace, wanted, candidates, field="project", actor=actor
-			)
-
 		raise _named_twice(session, workspace, wanted, candidates, field="project", actor=actor)
 
 	return candidates[0]
@@ -1276,7 +1267,18 @@ def _named_twice (
 	**Without the list to a credential that may not list projects** (`#4020`, L-2 (4) of the cold
 	review of 2026-09-30), as :func:`_alternative_projects` withholds it on a miss: the addresses
 	are what ``project:read`` gates, and naming one without reading it reaches here (`#3909`).
+
+	**By id where two of them share an address** (`SR#5519`, and `SR#5962` for a restore, which looks
+	in the trash as well): the address cannot tell those apart, and the hint named the address just
+	refused. Where any two do, so that one elsewhere does not hide them.
 	"""
+
+	addresses = subroutine.domain.projects.paths_for(
+		session, [candidate.id for candidate in candidates]
+	)
+
+	if len(set(addresses.values())) < len(candidates):
+		return _named_by_id(session, workspace, wanted, candidates, field=field, actor=actor)
 
 	if actor is not None and not subroutine.domain.scoping.reads(actor, "project"):
 		return subroutine.errors.ValidationError(
@@ -1291,9 +1293,6 @@ def _named_twice (
 			],
 		)
 
-	addresses = subroutine.domain.projects.paths_for(
-		session, [candidate.id for candidate in candidates]
-	)
 	listed = ", ".join(sorted(addresses[candidate.id] for candidate in candidates))
 
 	return subroutine.errors.ValidationError(
