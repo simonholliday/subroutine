@@ -6644,7 +6644,9 @@ def test_the_three_families_of_mark_are_drawn_as_three_different_things (
 	def pick (family: str) -> dict[str, typing.Any]:
 		"""Return the first mark of one family, which the assertion above proved is there."""
 
-		return next(one for one in drawn if one["family"] == family)
+		found: dict[str, typing.Any] = next(one for one in drawn if one["family"] == family)
+
+		return found
 
 	identity, state, address = pick("identity"), pick("state"), pick("address")
 
@@ -7344,9 +7346,11 @@ def test_a_new_page_draws_the_add_form_closed (running: typing.Any) -> None:
 		_until(page, lambda: any(one[:2] == ("POST", "v1/tasks") for one in written))
 		_until(page, lambda: page.input_value(".adding input[name=text]") == "")
 
-		return next(
+		sent: dict[str, typing.Any] = next(
 			json.loads(one[2] or "{}") for one in written if one[:2] == ("POST", "v1/tasks")
 		)
+
+		return sent
 
 	first = added("Rotate the keys")
 	second = added("Renew the certificate")

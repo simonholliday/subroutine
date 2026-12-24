@@ -20995,7 +20995,11 @@ def test_a_workspace_setting_chosen_in_the_browser_is_the_one_in_force (
 
 		assert answer.status_code == 200, answer.text
 
-		return next(one for one in answer.json()["settings"] if one["key"] == "appearance.colour")
+		found: dict[str, typing.Any] = next(
+			one for one in answer.json()["settings"] if one["key"] == "appearance.colour"
+		)
+
+		return found
 
 	for request, value, here in ((chosen, "teal", True), (cleared, None, False)):
 		answer = instance.call(request["method"], f"/v1{request['path']}", json=request["body"])
@@ -21255,7 +21259,11 @@ def test_a_project_can_hide_nothing_where_its_workspace_hides_something (
 
 		assert answer.status_code == 200, answer.text
 
-		return next(one for one in answer.json()["settings"] if one["key"] == "statuses.hidden")
+		found: dict[str, typing.Any] = next(
+			one for one in answer.json()["settings"] if one["key"] == "statuses.hidden"
+		)
+
+		return found
 
 	try:
 		for request, value, here, source in (
@@ -22530,7 +22538,7 @@ def test_a_saved_view_says_whose_work_it_draws_and_offers_only_what_the_reader_m
 	``may`` is what each view's reader may do, and the browser re-derives none of it.
 	"""
 
-	sample = {**SAMPLES["SavedViews"], "forgetting": None}
+	sample: dict[str, typing.Any] = {**SAMPLES["SavedViews"], "forgetting": None}
 	shown = _rendered(tmp_path, {"SavedViews": sample})["SavedViews"]
 	barred = _rendered(tmp_path, {"SavedViews": {**sample, "mayShare": False}})["SavedViews"]
 	drawn = _markup(tmp_path, {"SavedViews": sample})["SavedViews"]
@@ -22590,7 +22598,7 @@ def test_the_saved_views_are_links_under_a_button_naming_the_view_the_page_is_on
 	goes, are attributes.
 	"""
 
-	sample = {**SAMPLES["SavedViews"], "forgetting": None, "saving": False}
+	sample: dict[str, typing.Any] = {**SAMPLES["SavedViews"], "forgetting": None, "saving": False}
 	drawn = _markup(tmp_path, {"SavedViews": sample})["SavedViews"]
 	elsewhere = _markup(tmp_path, {"SavedViews": {
 		**sample, "showing": {"view": "list", "selection": {"q": "nothing saved asks this"}},
