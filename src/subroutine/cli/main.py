@@ -2937,16 +2937,26 @@ def token_create (
 		)
 
 
-def _resetting (connection: subroutine.connections.Connection, prefix: str) -> str:
-	"""Return the command that resets a calendar, as its connection is reached - `#4028`.
+def _there (connection: subroutine.connections.Connection, *words: str) -> str:
+	"""Return a command that acts where this one just did, run later and from anywhere here.
 
-	L-8 (1) of the cold review of 2026-09-30: over a connection the command was printed bare, which
-	runs on whichever connection is the default here.
+	**Naming the profile and the connection both** (`SR#5963`, L-5 of the cold review of
+	2026-12-23). One remedy named the connection (`#4028`) and another the profile (`SR#5529`), and
+	each left out the other: ``token revoke`` for a credential made with ``-c work`` asked this
+	machine's own list, which had none by that prefix, and left it working. **Wherever there is more
+	than one connection**, this machine's own included, since which one a bare command reaches is
+	settled by the context, the directory and the default when it is run, and not by where this ran.
 	"""
 
-	named = "" if connection.is_local else f"-c {connection.name} "
+	several = subroutine.connections.roster(_settings()).qualifies
 
-	return f"  subroutine {named}calendar reset {prefix}"
+	return subroutine.db.migrate.command(*(["-c", connection.name] if several else []), *words)
+
+
+def _resetting (connection: subroutine.connections.Connection, prefix: str) -> str:
+	"""Return the command that resets a calendar, as its connection is reached - `#4028`."""
+
+	return f"  {_there(connection, 'calendar', 'reset', prefix)}"
 
 
 @token_app.command("list")
@@ -3116,16 +3126,6 @@ def _credential_state (token: subroutine.views.Token, reading: Reading) -> str:
 		return f"expired {reading.day(token.expires_at)}"
 
 	return f"until {reading.day(token.expires_at)}"
-
-
-def _revoking (prefix: str) -> str:
-	"""Return the command that stops a credential this instance issued working - `SR#5529`.
-
-	**Under its profile** (L-1 of the cold review of 2026-11-30): typed as written under
-	``--profile scratch``, it asked the default instance to revoke a credential scratch issued.
-	"""
-
-	return subroutine.db.migrate.command("token", "revoke", prefix)
 
 
 @agent_app.command("create")
@@ -3374,13 +3374,13 @@ def agent_create (
 				f"The credential could not be written to {handover.settings}: "
 				f"{getattr(error, 'strerror', None) or error}.",
 				f"Put it in that file by hand as {variable}, as docs/connecting.md shows, or "
-				f"stop it working with '{_revoking(minted.prefix)}'.",
+				f"stop it working with '{_there(connection, 'token', 'revoke', minted.prefix)}'.",
 			)
 
 	if presented is not None:
 		_say("")
 		_say(f"Checked, by presenting it: {_what_the_credential_can_do(presented)}")
-		_say_whom_it_answers_to(presented.user)
+		_say_whom_it_answers_to(connection, presented.user)
 
 	# **The sentence that stops this looking finished when it is not.** Until the credential is
 	# recorded, the agent's shell keeps resolving whatever the command line resolves — normally
@@ -3424,7 +3424,7 @@ def agent_create (
 		if placed.replaced is not None:
 			_say(
 				f"It replaces credential {placed.replaced}…, which works until "
-				f"'{_revoking(placed.replaced)}'."
+				f"'{_there(connection, 'token', 'revoke', placed.replaced)}'."
 			)
 
 		# **The instance named beside the credential, and why** (`#4772`, decision `#4774`). The
@@ -3560,7 +3560,9 @@ def _what_the_credential_can_do (answer: subroutine.views.Me) -> str:
 	return f"{said} This credential may do {subroutine.views.credential_in_words(credential, answer)}."
 
 
-def _say_whom_it_answers_to (user: subroutine.views.Caller) -> None:
+def _say_whom_it_answers_to (
+	connection: subroutine.connections.Connection, user: subroutine.views.Caller
+) -> None:
 	"""Say whom a new agent answers to, and how a person takes it on from an agent — `#3348`.
 
 	**Whoever runs the command becomes the parent** (decision `#473`), and nothing said so. An
@@ -3593,10 +3595,10 @@ def _say_whom_it_answers_to (user: subroutine.views.Caller) -> None:
 	# **If they may make accounts** (`SR#5345`, L-5 of the cold review of 2026-11-11): handing an
 	# agent over asks the installation's ``instance:user_create``, and this told any person to run
 	# a command that refuses most of them.
+	handing = _there(connection, "user", "transfer", user.username, "--to", user.answers_to)
 	_say(
-		f"{user.answers_to} runs 'subroutine user transfer {user.username} --to "
-		f"{user.answers_to}' if they may make accounts, or asks somebody who may - an agent "
-		"cannot."
+		f"{user.answers_to} runs '{handing}' if they may make accounts, or asks somebody who may - an "
+		"agent cannot."
 	)
 
 

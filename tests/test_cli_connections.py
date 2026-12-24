@@ -1193,6 +1193,17 @@ def test_a_calendar_made_over_a_connection_says_whose_address_is_missing (
 	assert "subroutine -c work calendar reset" in made, made
 
 
+def test_a_calendar_made_on_this_machine_is_reset_there_wherever_work_goes_next (
+	two: Remote, run: typing.Callable[..., typer.testing.Result]
+) -> None:
+	"""`SR#5963`: a machine's own list was left off its reset, which a bare command reaches only
+	while nothing else is in force."""
+
+	made = " ".join(run("calendar", "create", "Errands").output.split())
+
+	assert "subroutine -c local calendar reset" in made, made
+
+
 def test_a_connection_whose_port_nothing_can_use_fails_alone (
 	run: typing.Callable[..., typer.testing.Result], home: pathlib.Path
 ) -> None:
@@ -3091,8 +3102,12 @@ def test_agent_create_says_whom_the_agent_answers_to (
 	assert "user transfer" not in made, "there is nothing to hand over"
 
 
+@pytest.mark.parametrize("several", [False, True], ids=["one connection", "two"])
 def test_an_agent_made_by_an_agent_says_how_its_person_takes_it_on (
-	run: typing.Callable[..., typer.testing.Result], monkeypatch: pytest.MonkeyPatch
+	run: typing.Callable[..., typer.testing.Result],
+	monkeypatch: pytest.MonkeyPatch,
+	home: pathlib.Path,
+	several: bool,
 ) -> None:
 	"""`#3348`: the printed command is the remedy, so it is run as printed - by both of them.
 
@@ -3102,9 +3117,15 @@ def test_an_agent_made_by_an_agent_says_how_its_person_takes_it_on (
 	``whoami`` afterwards showed it. The output names the parent and the command that makes
 	the person at the end of the chain the parent instead. It also says an agent cannot run
 	that command, which is a claim too, so it is checked.
+
+	**Naming this machine's own connection where there is another** (`SR#5963`): a bare command
+	reaches whichever is in force when it is run, and jo runs this one somewhere else.
 	"""
 
 	run("init", "--username", "jo", "--workspace", "Acme")
+
+	if several:
+		declare(home, '\n[connections.work]\nurl = "https://127.0.0.1:9"\n')
 
 	issued = run("user", "create", "claude", "--agent", "--superuser", "--terminal").output
 	run("user", "add", "claude", "--workspace", "acme", "--role", "member")
@@ -3117,13 +3138,13 @@ def test_an_agent_made_by_an_agent_says_how_its_person_takes_it_on (
 	assert "Account parent: claude. Answers to jo." in made, made
 	assert "A question it hands back goes to claude first." in made
 
-	command = "subroutine user transfer web --to jo"
+	command = f"subroutine {'-c local ' if several else ''}user transfer web --to jo"
 
 	# **If they may make accounts** (`SR#5345`): handing an agent over asks that of whoever runs it.
 	assert (
 		f"jo runs '{command}' if they may make accounts, or asks somebody who may - an agent "
 		"cannot."
-	) in made, made
+	) in " ".join(made.split()), made
 
 	# As the line says, the agent cannot take this step for the person.
 	refused = run(*command.split()[1:], expect=1).output
@@ -4903,6 +4924,35 @@ def test_here_names_the_credential_it_replaces (
 		f"'subroutine token revoke {parsed[0]}'."
 	) in again
 	assert _settings_of(checkout)["env"]["SUBROUTINE_TOKEN_LOCAL"] != first
+
+
+@requires_git
+def test_agent_create_s_revoke_line_stops_the_credential_as_it_is_printed (
+	two: Remote,
+	run: typing.Callable[..., typer.testing.Result],
+	tmp_path: pathlib.Path,
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	"""`SR#5963`, L-5 of the cold review of 2026-12-23: made with ``-c work``, an agent's credential
+	was said to be stopped by a bare ``token revoke``, which asked this machine's own list, found
+	nothing by that prefix, and left it working. **Run as printed**, since that is what fails."""
+
+	_checkout(tmp_path, monkeypatch)
+	run("-c", "work", "agent", "create", "web", "--here")
+	said = " ".join(run("-c", "work", "agent", "create", "web", "--here").output.split())
+	printed = re.search(r"which works until 'subroutine ([^']+)'", said)
+
+	assert printed is not None, said
+
+	prefix = printed.group(1).split()[-1]
+
+	assert prefix in run("-c", "work", "token", "list").output
+
+	run(*printed.group(1).split())
+
+	left = run("-c", "work", "token", "list").output
+
+	assert re.search(rf"{prefix}[^\n]*(\n[^\n]*)?revoked", left), left
 
 
 def test_here_outside_a_repository_needs_no_ignore_rule (

@@ -491,6 +491,11 @@ upgrade involves.
   restore command quotes its path. So do `db backup`'s pointer to `doctor`, the note after `init`
   on administering the instance as yourself, and `agent create`'s line on revoking the credential
   it made.
+- **On a machine with more than one connection, the commands `agent create` and `calendar` tell you
+  to run name the one they are for.** After `subroutine -c work agent create`, the command said to
+  stop the new credential asked this machine's own list, found nothing by that prefix, and left the
+  credential working; so did the one that hands the agent to you. The command that resets a
+  calendar feed names its connection as before, and the profile as well.
 - **A change to a repeat from now on is checked against every occurrence it reaches.** An edit
   to one occurrence, filed apart from its series, could rewrite the series with a credential that
   could only read where the series is. And a repeating sub-task's occurrence, taken out from under

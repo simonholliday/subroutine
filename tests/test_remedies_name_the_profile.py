@@ -255,3 +255,21 @@ def test_agent_create_s_lines_on_revoking_name_the_profile (
 
 	assert f"which works until '{_program(profile)} token revoke " in replaced, replaced
 	assert f"stop it working with '{_program(profile)} token revoke " in refused, refused
+
+
+@PROFILES
+def test_a_calendar_s_reset_line_names_the_profile (
+	run: typing.Callable[..., typer.testing.Result], profile: str | None
+) -> None:
+	"""`SR#5963`, L-5 of the cold review of 2026-12-23: the command to run once the address can be
+	said named the connection and not the profile, where ``agent create``'s named the profile and
+	not the connection. One helper says both. Made and reset, which print it separately."""
+
+	given = [] if profile is None else ["--profile", profile]
+	run(*given, "init", "--username", "si", "--workspace", "Personal")
+	made = _flat(run(*given, "calendar", "create", "Errands").output)
+	reference = run(*given, "calendar", "list").output.split()[0]
+	again = _flat(run(*given, "calendar", "reset", reference).output)
+
+	assert f"{_program(profile)} calendar reset {reference}" in made, made
+	assert f"{_program(profile)} calendar reset " in again, again
