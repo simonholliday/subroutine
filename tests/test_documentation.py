@@ -3608,6 +3608,24 @@ def test_no_page_sets_an_example_outside_the_cast () -> None:
 	assert not found, "examples outside the cast:\n  " + "\n  ".join(found)
 
 
+#: A command that names a workspace, which only an installation that has it can follow.
+NAMES_A_WORKSPACE = re.compile(r"\bsubroutine [^`\n]*--workspace\b")
+
+
+def test_the_readme_s_commands_work_on_a_fresh_install () -> None:
+	"""`SR#5958`, M-3 of the cold review of 2026-12-23: the command for giving a project's agent its
+	own account named the examples' workspace, and the ``subroutine init`` on the same page makes
+	one called ``projects``, so it was refused. Left out, an agent joins the only one there is.
+
+	**Only here**: the two guides name one deliberately, and say where a reader's own is listed.
+	"""
+
+	named = NAMES_A_WORKSPACE.findall(README.read_text(encoding="utf-8"))
+
+	assert not named, f"the README tells somebody to name a workspace a fresh install has not: {named}"
+	assert NAMES_A_WORKSPACE.findall(CONNECTING.read_text(encoding="utf-8")), "the scan finds nothing"
+
+
 def test_that_scan_finds_a_retired_example_on_a_page (tmp_path: pathlib.Path) -> None:
 	"""Fed through its own entry point (`#405`): each shape it was written for, and a line in the
 	cast that holds the same words inside others."""

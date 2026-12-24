@@ -210,7 +210,7 @@ either way. If the shell cannot find `subroutine` afterwards, `uv tool update-sh
 you will need a fresh terminal.
 
 **Give each project's agent an account of its own** - ask your agent to, or run
-`subroutine agent create web --workspace metacortex --here` in the project's directory - and every
+`subroutine agent create web --here` in the project's directory - and every
 change it makes carries its name and a credential narrower than yours, rather than being filed
 as you. With the `subroutine-remote` plugin that covers the agent's shell and not its tools,
 until the project is switched to the `subroutine` plugin. On one laptop with one person this
