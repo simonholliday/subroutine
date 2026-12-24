@@ -12754,6 +12754,10 @@ STALL_SECONDS = 5
 #: after what was handed in - an answer, a token, a text - and before what it does about it.
 STOPPED_ARRIVING = "stopped arriving and never ended"
 
+#: **What a question says of a line it read that is none of its answers** (`SR#5956`), before what
+#: that line is not. Never the line itself: it may be a script's next command, holding a secret.
+NOT_AN_ANSWER = "The line read as the answer is"
+
 #: **The usage error of the Click this Typer runs on** (`SR#5153`), which prints a command's usage
 #: above a sentence. A Typer from 0.27 carries its own copy of Click, and the same error from the
 #: Click package beside it is not one it catches: it reached the crash report. Every Typer this
@@ -13075,6 +13079,15 @@ def _which_occurrences (
 		if settled is not None:
 			return settled
 
+		# **Asked again only at a terminal** (`SR#5956`, decision `#5515`): elsewhere the next line
+		# is as likely the script's next command, and each one read never ran.
+		if not _a_terminal_is_attached():
+			program.stop(
+				"That repeats: is this one changing, or every one from now on? "
+				f"{NOT_AN_ANSWER} neither.",
+				NOBODY_TO_ASK,
+			)
+
 		program.warn("Answer j for just this one, or e for every one from now on.")
 
 
@@ -13123,6 +13136,10 @@ class _Stalled (Exception):
 	"""Raised where input that is not a terminal stopped arriving without ending - `SR#5303`."""
 
 
+class _NotAnAnswer (Exception):
+	"""Raised where the line read from input that is not a terminal is no answer - `SR#5956`."""
+
+
 def _put (question: str) -> str:
 	"""Put ``question`` on standard error and return the answer - `SR#5522`.
 
@@ -13145,30 +13162,29 @@ def _put (question: str) -> str:
 def _agreed (question: str, *, default: bool) -> bool:
 	"""Ask ``question`` as a yes or no, and return the answer - `SR#5522`.
 
-	At a terminal it is ``typer.confirm``. Elsewhere one line is read at a time, read as that
-	confirmation reads it: *y* or *yes*, *n* or *no*, nothing for ``default``, and anything else
-	asked again.
+	At a terminal it is ``typer.confirm``. Elsewhere one line is read, as that confirmation reads
+	it: *y* or *yes*, *n* or *no*, and nothing for ``default``. **Anything else raises
+	:class:`_NotAnAnswer`** (`SR#5956`, M-1 of the cold review of 2026-12-23, by decision `#5515`):
+	asked again, as at a terminal, a question in a script fed to a shell read every command after it
+	until one of them was an answer or the script ended.
 	"""
 
 	if _a_terminal_is_attached():
 		return bool(typer.confirm(question, default=default))
 
-	choices = "Y/n" if default else "y/N"
+	typer.echo(f"{question} [{'Y/n' if default else 'y/N'}]: ", nl=False)
+	answer = _a_line().strip().lower()
 
-	while True:
-		typer.echo(f"{question} [{choices}]: ", nl=False)
-		answer = _a_line().strip().lower()
+	if answer in ("y", "yes"):
+		return True
 
-		if answer in ("y", "yes"):
-			return True
+	if answer in ("n", "no"):
+		return False
 
-		if answer in ("n", "no"):
-			return False
+	if not answer:
+		return default
 
-		if not answer:
-			return default
-
-		typer.echo("Error: invalid input", err=True)
+	raise _NotAnAnswer()
 
 
 def _a_line () -> str:
@@ -13318,7 +13334,8 @@ def confirmed (question: str, *, default: bool = False) -> bool:
 	"""Ask whether to go on, or refuse at once where nothing can answer - `SR#5153`.
 
 	Every confirmation here has a ``--yes``, which is what the refusal names - and where input that
-	is not a terminal ends, or stops without ending, before the answer comes (`SR#5303`).
+	is not a terminal ends, or stops without ending, before the answer comes (`SR#5303`), or holds a
+	line that is no answer (`SR#5956`).
 	Public because the database commands in :mod:`subroutine.cli.main` ask through it too.
 	"""
 
@@ -13333,6 +13350,11 @@ def confirmed (question: str, *, default: bool = False) -> bool:
 	except _Stalled:
 		raise _UsageError(
 			f"{question} The answer handed in {STOPPED_ARRIVING}, so pass --yes to go on."
+		) from None
+
+	except _NotAnAnswer:
+		raise _UsageError(
+			f"{question} {NOT_AN_ANSWER} neither yes nor no, so pass --yes to go on."
 		) from None
 
 

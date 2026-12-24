@@ -842,6 +842,40 @@ def test_a_number_on_the_next_line_answers_and_the_line_after_it_runs (
 	assert "Collect the package from reception" not in run("list").output, said
 
 
+#: The two questions that offer a choice, as a command in a script asks each, and what answers it.
+CHOICES = [
+	(["workspace", "delete", "personal"], "pass --yes to go on"),
+	(["update", "2", "--title", "'Morning stand-up'"], subroutine.cli.personal.NOBODY_TO_ASK),
+]
+
+
+@pytest.mark.parametrize("piped", [True, False], ids=["cat script | bash", "bash < script"])
+@pytest.mark.parametrize(("command", "named"), CHOICES, ids=["yes or no", "which occurrences"])
+def test_a_choice_in_a_script_is_refused_at_the_first_line_that_is_not_one (
+	run: Run, tmp_path: pathlib.Path, piped: bool, command: list[str], named: str
+) -> None:
+	"""`SR#5956`, M-1 of the cold review of 2026-12-23: a question with a choice of answers read
+	line after line until one of them was one, so a script lost every command after it.
+
+	Decision `#5515`: one line is taken and no more. The line taken is refused naming the option
+	that settles the question, and is not printed, since a script's line may hold a secret.
+	"""
+
+	_a_stand_up(run)
+	run("workspace", "create", "personal", "Personal")
+	said = _scripted(
+		tmp_path,
+		[f"SUBROUTINE {' '.join(command)}", "echo second", "echo third", "echo fourth"],
+		piped=piped,
+	)
+
+	assert "third" in said and "fourth" in said, said
+	assert "second" not in said, "the line taken ran as well, or was printed"
+	assert named in " ".join(said.replace("│", " ").split()), said
+	assert "personal" in run("workspace", "list").output, "it was deleted"
+	assert "Morning stand-up" not in run("list").output, "it was renamed"
+
+
 def test_a_script_line_taken_for_a_token_is_never_sent (run: Run, tmp_path: pathlib.Path) -> None:
 	"""`SR#5522`: ``connections add`` with no pipe of its own, in a script fed to a shell, took the
 	script's next line as the token and sent it to the instance as a credential. It is not shaped
