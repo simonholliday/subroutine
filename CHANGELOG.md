@@ -12,7 +12,7 @@ The point of it is that you can *plan* a database upgrade instead of meeting one
 through installing something. See [docs/hosting.md](docs/hosting.md#upgrading) for what the
 upgrade involves.
 
-## Unreleased
+## 1.0.0 — 2026-12-24
 
 > **If you use the `subroutine` plugin in Claude Code, it stays on 0.10.x until you refresh
 > it.** It runs the version its manifest names and never moves to a new minor on its own. Run

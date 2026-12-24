@@ -1,9 +1,14 @@
 {
   "plugins": {
-    "subroutine": "0.10.3",
-    "subroutine-remote": "0.10.3"
+    "subroutine": "1.0.0",
+    "subroutine-remote": "1.0.0"
   },
   "releases": [
+    {
+      "version": "1.0.0",
+      "schema": "32df552a240f",
+      "date": "2026-12-24"
+    },
     {
       "version": "0.10.0",
       "schema": "6c708db1582c",
