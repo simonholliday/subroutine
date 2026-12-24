@@ -245,6 +245,31 @@ def test_the_count_line_s_own_search_says_the_title_matched (run: Run, home: pat
 
 
 @pytest.mark.parametrize(
+	("asked", "matched"),
+	[
+		(("1", "type:task"), "number"),
+		(("#1", "type:task"), "number"),
+		(("type:task", "1"), "number"),
+		(("1",), "number"),
+		(("1", "plants", "type:task"), "description"),
+	],
+	ids=["a term after", "with its sigil", "a term before", "alone", "a word beside it"],
+)
+def test_a_number_beside_a_field_term_says_the_number_matched (
+	run: Run, asked: tuple[str, ...], matched: str
+) -> None:
+	"""`SR#5961`, L-3 of the cold review of 2026-12-23: the instance takes the field terms out and
+	reads what is left as a number, where this read the whole line and so said ``elsewhere``, a
+	match nowhere the reader can see."""
+
+	run("init")
+	run("add", "Feed the fish", "--description", "And water the 11 plants by the tank.")
+	rows = json.loads(run("search", *asked, "--json").output)
+
+	assert [(row["title"], row["matched"]) for row in rows] == [("Feed the fish", matched)], rows
+
+
+@pytest.mark.parametrize(
 	"kind", [subroutine.views.Task, subroutine.views.Document], ids=["task", "document"]
 )
 def test_two_words_and_a_field_term_mark_both_words (

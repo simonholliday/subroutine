@@ -1455,6 +1455,14 @@ def _parent_cell (item: Item) -> str:
 	return f"{PARENT_SIGIL}{item.parent_ref}"
 
 
+def _searched_line (item: Item, term: str) -> str:
+	"""Return what a search line looked for in ``item`` once its field terms are out - `SR#5524`."""
+
+	entity = "task" if isinstance(item, subroutine.views.Task) else "document"
+
+	return subroutine.domain.grammar.read(term, entity=entity).words or ""
+
+
 def _searched_words (item: Item, term: str) -> list[str]:
 	"""Return the words a search line looked for in ``item``, case-folded, its field terms taken out
 	as the instance takes them out before searching - `SR#5524`.
@@ -1466,10 +1474,9 @@ def _searched_words (item: Item, term: str) -> list[str]:
 	searched for as text.
 	"""
 
-	entity = "task" if isinstance(item, subroutine.views.Task) else "document"
-	words = subroutine.domain.grammar.read(term, entity=entity).words or ""
-
-	return [word.casefold() for word in subroutine.domain.search.terms(words)]
+	return [
+		word.casefold() for word in subroutine.domain.search.terms(_searched_line(item, term))
+	]
 
 
 def _append_title (line: rich.text.Text, title: str, words: typing.Sequence[str]) -> None:
@@ -1571,8 +1578,10 @@ def _match_cell (item: Item, term: str | None) -> str:
 		return ""
 
 	# Exact, and stated first because it is the only answer here that is *certain*: a query
-	# that is entirely a ref matched this row by its number whatever its prose says.
-	if subroutine.domain.refs.parse_ref(term) == item.ref:
+	# that is entirely a ref matched this row by its number whatever its prose says. **Entirely, once
+	# its field terms are out** (`SR#5961`), which is what the instance reads as a number: the whole
+	# line of ``42 type:task`` is not one, so its row said ``elsewhere``.
+	if subroutine.domain.refs.parse_ref(_searched_line(item, term)) == item.ref:
 		return "number"
 
 	title = item.title.casefold()
