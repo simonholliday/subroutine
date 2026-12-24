@@ -143,15 +143,15 @@ be a program that has never seen it before and will not remember it next time.
 
 ## It runs on itself
 
-Subroutine has tracked its own development since its third day: **1,508 of the 1,548 commits
+Subroutine has tracked its own development since its third day: **1,786 of the 1,828 commits
 since then** cite the item they implement, and the commit hash is written back onto that item,
 so *what closed this* and *what did that commit do* are both answerable.
 
-It is not the only thing in there. At the time of writing (5th October 2026) the workspace it
-is tracked in holds **402 open items across 17 projects** and **805 written-up documents** -
-314 findings, 220 decisions, 106 notes, 98 designs, 41 specifications and 26 dead ends -
-covering this tracker, four audio applications, two MIDI libraries, a networking framework, two
-websites and some infrastructure.
+It is not the only thing in there. At the time of writing (24th December 2026) the workspace it
+is tracked in holds **498 open items across 23 projects** and **1,275 written-up documents** -
+548 findings, 387 decisions, 134 notes, 125 designs, 47 specifications and 34 dead ends -
+covering, among other things, this tracker, a family of audio applications and MIDI libraries,
+a clock for modular synthesisers, a networking framework, two websites and some infrastructure.
 
 The audio projects are the case that explains the rest. They are separate programs that have to
 agree with each other: they reach a shared service over one protocol, and they read the same
