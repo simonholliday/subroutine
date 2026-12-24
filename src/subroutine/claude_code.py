@@ -81,6 +81,19 @@ class Handover:
 
 
 @dataclasses.dataclass(frozen=True)
+class Added:
+	"""A rule added to a repository's ``.gitignore``, and what it takes to put that back - `SR#5966`."""
+
+	path: pathlib.Path
+
+	#: What was appended, byte for byte.
+	line: bytes
+
+	#: How long the file was before, or ``None`` where there was none.
+	before: int | None
+
+
+@dataclasses.dataclass(frozen=True)
 class Written:
 	"""Where a credential went, and what whoever asked for it needs to hear about it."""
 
@@ -147,14 +160,14 @@ def prepare (directory: pathlib.Path) -> Handover:
 	)
 
 
-def ensure_ignored (handover: Handover) -> pathlib.Path | None:
-	"""Add the rule the repository still needs, and return the ``.gitignore`` it went into.
+def ensure_ignored (handover: Handover) -> Added | None:
+	"""Add the rule the repository still needs, and return what was added to its ``.gitignore``.
 
 	**Added rather than asked for** (Simon, 2026-09-23): the command has been told to set this
 	directory up, and the credential's safety rests on this line more than on anything else it
 	writes. **Appended, never rewritten**, because ``.gitignore`` is the person's file - and
 	checked afterwards, because a later ``!`` rule, in that file or in one nearer the settings,
-	would still un-ignore it.
+	would still un-ignore it. :func:`take_back` undoes it, here and wherever the agent is refused.
 	"""
 
 	if handover.repository is None or handover.relative is None or handover.missing_rule is None:
@@ -163,20 +176,25 @@ def ensure_ignored (handover: Handover) -> pathlib.Path | None:
 	gitignore = handover.repository / ".gitignore"
 
 	try:
-		ending = gitignore.read_bytes()[-1:]
+		held: bytes | None = gitignore.read_bytes()
 
 	except FileNotFoundError:
-		ending = b""
+		held = None
 
 	except OSError as error:
 		raise _unwritable(gitignore, handover.missing_rule, error) from None
 
 	# On a line of its own, and appended, so nothing already there is ever truncated (`#2433`).
-	separator = b"" if ending in (b"", b"\n") else b"\n"
+	separator = b"" if not held or held.endswith(b"\n") else b"\n"
+	added = Added(
+		path=gitignore,
+		line=separator + f"{handover.missing_rule}\n".encode(),
+		before=None if held is None else len(held),
+	)
 
 	try:
 		with gitignore.open("ab") as handle:
-			handle.write(separator + f"{handover.missing_rule}\n".encode())
+			handle.write(added.line)
 
 	except OSError as error:
 		raise _unwritable(gitignore, handover.missing_rule, error) from None
@@ -184,14 +202,42 @@ def ensure_ignored (handover: Handover) -> pathlib.Path | None:
 	# **Asked about the file, not the line** (`#3585`): the two differ wherever the path holds a
 	# character a line reads as a pattern.
 	if not _ignored_by(handover.repository, handover.relative):
+		left = "" if take_back(added) else f" {handover.missing_rule} is still in it."
+
 		raise subroutine.errors.ValidationError(
-			f"Added {handover.missing_rule} to {gitignore}, and git still does not ignore it: "
-			"another rule un-ignores it.",
+			f"With {handover.missing_rule} added to {gitignore}, git still does not ignore it: "
+			f"another rule un-ignores it.{left}",
 			hint=f"'git check-ignore -v {_typed_from(handover.directory, handover.settings)}' "
 			"names that rule. Nothing was created.",
 		)
 
-	return gitignore
+	return added
+
+
+def take_back (added: Added) -> bool:
+	"""Take a rule :func:`ensure_ignored` added out again, and say whether it is out - `SR#5966`.
+
+	For where the agent it was added for is then refused: a command that made nothing left a line
+	in the person's ``.gitignore``. **Only where the file still ends as this left it**, since it is
+	theirs, and what they or another program wrote after is not this program's to cut. A file this
+	made goes again, and one it added to is cut back to its length, which keeps its owner and mode
+	where writing it anew would not. **Through a link in both**, as the line went in.
+	"""
+
+	try:
+		if added.path.read_bytes()[added.before or 0 :] != added.line:
+			return False
+
+		if added.before is None:
+			added.path.resolve().unlink()
+
+		else:
+			os.truncate(added.path, added.before)
+
+	except OSError:
+		return False
+
+	return True
 
 
 def write (

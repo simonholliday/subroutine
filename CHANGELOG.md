@@ -496,6 +496,10 @@ upgrade involves.
   stop the new credential asked this machine's own list, found nothing by that prefix, and left the
   credential working; so did the one that hands the agent to you. The command that resets a
   calendar feed names its connection as before, and the profile as well.
+- **A refused `agent create --here` leaves `.gitignore` as it found it.** The line that keeps the
+  credential out of the repository goes in before the credential is made, so an agent refused for a
+  workspace mistyped, say, left it there and told you to commit it. It is taken out again, and is
+  said once the agent is made.
 - **A change to a repeat from now on is checked against every occurrence it reaches.** An edit
   to one occurrence, filed apart from its series, could rewrite the series with a credential that
   could only read where the series is. And a repeating sub-task's occurrence, taken out from under

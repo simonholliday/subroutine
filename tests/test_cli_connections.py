@@ -4874,6 +4874,111 @@ def test_here_refuses_before_minting_what_it_could_not_finish (
 
 
 @requires_git
+@pytest.mark.parametrize(
+	"before", [None, b"", b"node_modules/", b"node_modules/\n"],
+	ids=["no file", "empty", "no line end", "a line end"],
+)
+@pytest.mark.parametrize(
+	("arrange", "also", "refused"),
+	[
+		pytest.param(
+			_nothing, ("--workspace", "zion"), "There is no workspace 'zion'", id="by the instance"
+		),
+		pytest.param(
+			_a_rule_nearer_the_file_that_un_ignores_it, (), "another rule un-ignores it", id="by git"
+		),
+	],
+)
+def test_a_refused_agent_leaves_the_ignore_file_as_it_was (
+	run: typing.Callable[..., typer.testing.Result],
+	tmp_path: pathlib.Path,
+	monkeypatch: pytest.MonkeyPatch,
+	arrange: typing.Callable[[pathlib.Path], None],
+	also: tuple[str, ...],
+	refused: str,
+	before: bytes | None,
+) -> None:
+	"""`SR#5966`, found running the cold review of 2026-12-23: a refused ``agent create --here``
+	had already added its line to ``.gitignore``, and told the reader to commit it.
+
+	The line still goes in before anything is minted (Simon, 2026-09-23), so it is taken out again.
+	"""
+
+	run("init", "--username", "si", "--workspace", "Personal")
+	checkout = _checkout(tmp_path, monkeypatch)
+	arrange(checkout)
+	gitignore = checkout / ".gitignore"
+
+	if before is not None:
+		gitignore.write_bytes(before)
+
+	said = run("agent", "create", "web", "--here", *also, expect=1).output
+
+	assert refused in " ".join(said.split()), said
+	assert "Commit that" not in said, said
+	assert (gitignore.read_bytes() if gitignore.exists() else None) == before
+
+
+@requires_git
+@pytest.mark.parametrize("before", [None, b"node_modules/\n"], ids=["to nothing", "to a file"])
+def test_a_refused_agent_leaves_a_linked_ignore_file_as_it_was (
+	run: typing.Callable[..., typer.testing.Result],
+	tmp_path: pathlib.Path,
+	monkeypatch: pytest.MonkeyPatch,
+	before: bytes | None,
+) -> None:
+	"""`SR#5966`: git reads no ``.gitignore`` that is a link, so one is always refused after the line
+	went through it. The link stays, and what it leads to is as it was - nothing, where the line made
+	the file."""
+
+	run("init", "--username", "si", "--workspace", "Personal")
+	checkout = _checkout(tmp_path, monkeypatch)
+	shared = tmp_path / "shared-ignores"
+
+	if before is not None:
+		shared.write_bytes(before)
+
+	(checkout / ".gitignore").symlink_to(shared)
+	run("agent", "create", "web", "--here", "--workspace", "zion", expect=1)
+
+	assert (checkout / ".gitignore").readlink() == shared
+	assert (shared.read_bytes() if shared.exists() else None) == before
+
+
+@requires_git
+def test_a_line_somebody_added_since_is_not_taken_out_with_it (
+	run: typing.Callable[..., typer.testing.Result],
+	tmp_path: pathlib.Path,
+	monkeypatch: pytest.MonkeyPatch,
+) -> None:
+	"""`SR#5966`: the file is the person's, so it is cut back only where it ends as this left it -
+	and where it is not, the line is still there, and is said."""
+
+	run("init", "--username", "si", "--workspace", "Personal")
+	checkout = _checkout(tmp_path, monkeypatch)
+	gitignore = checkout / ".gitignore"
+	adding = subroutine.claude_code.ensure_ignored
+
+	def and_another (
+		handover: subroutine.claude_code.Handover,
+	) -> subroutine.claude_code.Added | None:
+		"""Add the rule, then a line as somebody's editor would while the instance is asked."""
+
+		added = adding(handover)
+
+		with gitignore.open("a", encoding="utf-8") as handle:
+			handle.write("dist/\n")
+
+		return added
+
+	monkeypatch.setattr(subroutine.claude_code, "ensure_ignored", and_another)
+	said = run("agent", "create", "web", "--here", "--workspace", "zion", expect=1).output
+
+	assert gitignore.read_text(encoding="utf-8") == ".claude/settings.local.json\ndist/\n"
+	assert f"Added .claude/settings.local.json to {gitignore}" in said, said
+
+
+@requires_git
 def test_here_keeps_what_the_settings_file_already_holds (
 	run: typing.Callable[..., typer.testing.Result],
 	tmp_path: pathlib.Path,

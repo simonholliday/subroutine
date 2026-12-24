@@ -3297,30 +3297,24 @@ def agent_create (
 			operator = client.me()
 
 			# **The ignore rule goes in before the credential exists** (Simon, 2026-09-23), and
-			# is said at once, so that a refusal of the mint below cannot leave it unsaid.
+			# comes out again where the instance refuses to make one (`SR#5966`).
 			if handover is not None:
 				# **Which instance the project's tools fall back to, settled before minting**
 				# (`#4772`), for the reason everything here is: a refusal after the mint
 				# strands a live credential.
 				machine = subroutine.connections.machine_default(_settings())
-				ignoring = subroutine.claude_code.ensure_ignored(handover)
 
-				if ignoring is not None:
-					_say(
-						f"Added {handover.missing_rule} to {ignoring}, so git keeps the "
-						"credential out of the repository. Commit that."
-					)
-
-			minted = client.issue_token(
-				service_account=wanted,
-				title=title.strip() or f"{wanted} agent",
-				workspace=(workspace.strip() or None) if pin else None,
-				home=workspace.strip() or None,
-				scopes=shaped.scopes,
-				projects=shaped.projects,
-				writes=shaped.writes,
-				expires=expires.strip() or None,
-			)
+			with _ignoring_first(handover):
+				minted = client.issue_token(
+					service_account=wanted,
+					title=title.strip() or f"{wanted} agent",
+					workspace=(workspace.strip() or None) if pin else None,
+					home=workspace.strip() or None,
+					scopes=shaped.scopes,
+					projects=shaped.projects,
+					writes=shaped.writes,
+					expires=expires.strip() or None,
+				)
 
 		except subroutine.errors.SubroutineError as error:
 			_fail(error)
@@ -3493,6 +3487,39 @@ def agent_create (
 			f"'subroutine' here acts as {minted.username} wherever {connection.agent_variable} "
 			f"is set, and as {operator.user.username} otherwise."
 		)
+
+
+@contextlib.contextmanager
+def _ignoring_first (handover: subroutine.claude_code.Handover | None) -> typing.Iterator[None]:
+	"""Have git ignore a directory's settings before the credential they will hold is minted.
+
+	**In before the mint, and out again where there is none** (`SR#5966`). A refusal - a workspace
+	mistyped, say - left the line in the person's ``.gitignore`` and told them to commit it, for an
+	agent that was never made. So it is said once there is one; or where it could not be taken out,
+	because the file has changed since, so that it is never there unsaid.
+	"""
+
+	added = None if handover is None else subroutine.claude_code.ensure_ignored(handover)
+
+	def said () -> None:
+		"""Say what was added, and that it is the reader's to commit."""
+
+		if handover is not None and added is not None:
+			_say(
+				f"Added {handover.missing_rule} to {added.path}, so git keeps the credential out "
+				"of the repository. Commit that."
+			)
+
+	try:
+		yield
+
+	except BaseException:
+		if added is not None and not subroutine.claude_code.take_back(added):
+			said()
+
+		raise
+
+	said()
 
 
 def _shown_once (secret: str) -> None:
