@@ -3577,8 +3577,13 @@ EXAMPLE_PAGES = (
 )
 
 #: This repository's own workspace written as an example's, which no retired-name pattern holds
-#: because ``projects`` is an ordinary word everywhere else on these pages.
-OUR_WORKSPACE = re.compile(r"\bworkspace[= ]projects\b")
+#: because ``projects`` is an ordinary word everywhere else on these pages. **As the program prints
+#: it too** (`SR#5960`, L-2 of the cold review of 2026-12-23): what a credential is limited to, and
+#: the row ``whoami`` gives a workspace, neither of which says *workspace* beside it.
+OUR_WORKSPACE = re.compile(
+	r"\bworkspace[= ]projects\b|\bin projects (?:only\b|\()"
+	r"|^\s+projects {2,}(?:Owner|Admin|Member|Contributor|Viewer)\b"
+)
 
 
 def _outside_the_cast (pages: typing.Iterable[pathlib.Path]) -> list[str]:
@@ -3612,10 +3617,14 @@ def test_that_scan_finds_a_retired_example_on_a_page (tmp_path: pathlib.Path) ->
 		"https://subroutine.example.com/mcp?workspace=projects\n"
 		"Reached Acme Ltd as jo, in acme.\n"
 		"public_url = \"https://tasks.example.com\"\n"
-		"The same sample of projects, in metacortex, at subroutine.example.com.\n",
+		"The same sample of projects, in metacortex, at subroutine.example.com.\n"
+		"  This credential may do task:read; in projects only; projects web.\n"
+		"  Checked, by presenting it: web (agent), in projects (task:read).\n"
+		"    projects  Contributor  may: task:read (tasks and documents)\n"
+		"  This credential may do task:read; in metacortex only; projects web.\n",
 		encoding="utf-8",
 	)
 
 	assert [one.split(": ", 1)[0] for one in _outside_the_cast([page])] == [
-		"page.md:1", "page.md:2", "page.md:3",
+		"page.md:1", "page.md:2", "page.md:3", "page.md:5", "page.md:6", "page.md:7",
 	]

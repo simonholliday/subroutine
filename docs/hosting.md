@@ -1044,7 +1044,7 @@ who did what if the screen is ever used to write, and turning it off does not lo
 
   That is the only time the credential is shown. Nothing recovers it afterwards.
 
-  Checked, by presenting it: claude (agent), in projects (comment:read, comment:write, task:read, task:write). This credential may do comment:read, comment:write, task:read, task:write; projects web.
+  Checked, by presenting it: claude (agent), in metacortex (comment:read, comment:write, task:read, task:write). This credential may do comment:read, comment:write, task:read, task:write; projects web.
   Account parent: laurence.
 
   Nothing here will use it yet. For one project on this machine, it goes in
@@ -1189,7 +1189,7 @@ reach at all:
     XDG_STATE_HOME=/var/lib/subroutine/state \
     /opt/subroutine/bin/subroutine token create --service-account web --workspace metacortex --project web
   Created service account web, with the contributor role.
-  This credential may do everything its owner can do; in projects only; projects web.
+  This credential may do everything its owner can do; in metacortex only; projects web.
   Each of its projects includes anything filed underneath it.
 ```
 
@@ -1275,9 +1275,9 @@ project](connecting.md#a-different-agent-in-each-project) is the whole of it.
 $ subroutine whoami
   claude (agent), via token 'web agent' (c4d60eea…).
   Account parent: laurence.
-  This credential may do task:read, task:write; in projects only; projects web.
+  This credential may do task:read, task:write; in metacortex only; projects web.
 
-    projects  Contributor  may: task:read (tasks and documents), task:write (tasks and documents)
+    metacortex  Contributor  may: task:read (tasks and documents), task:write (tasks and documents)
   …
 ```
 
